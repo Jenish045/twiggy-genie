@@ -17,16 +17,31 @@ export function photoForCategory(category: FoodPhotoCategory) {
 }
 
 function categoryFromText(name: string, cuisine = ""): FoodPhotoCategory {
-  const text = `${name} ${cuisine}`.toLowerCase();
+  const text = name.toLowerCase();
   if (/chaat|pani puri|golgappa|bhel|kachori|samosa/.test(text)) return "chaat";
   if (/sweet|dessert|gulab|rasmalai|jalebi|laddu|mithai|kheer|kulfi|brownie|cake|pudding/.test(text)) return "sweets";
   if (/biryani/.test(text)) return "biryani";
-  if (/dosa|idli|vada|uttapam|upma|south indian/.test(text)) return "dosa";
-  if (/chinese|noodle|hakka|manchurian|dumpling|schezwan|momo|fried rice/.test(text)) return "chinese";
+  if (/dosa|idli|vada|uttapam|upma|sambar|rasam|pongal/.test(text)) return "dosa";
+  if (/noodle|hakka|manchurian|dumpling|schezwan|momo|fried rice|chinese/.test(text)) return "chinese";
   if (/seafood|fish|prawn|shrimp|crab|coastal/.test(text)) return "seafood";
-  if (/healthy|salad|vegan|fresh bowl/.test(text)) return "healthy";
-  if (/north indian|curry|paneer|masala|thali|punjabi/.test(text)) return "curry";
-  if (/street food|street-food/.test(text)) return "street";
+  if (/salad|vegan|fresh bowl/.test(text)) return "healthy";
+  if (/street food|street-food|pav bhaji|dabeli|kathi roll|vada pav/.test(text)) return "street";
+  if (/millet|khichdi|grain bowl/.test(text)) return "healthy";
+
+  const cuisineText = cuisine.toLowerCase();
+  if (/chinese/.test(cuisineText)) return "chinese";
+  if (/street food/.test(cuisineText)) return "street";
+  if (/healthy/.test(cuisineText)) return "healthy";
+  if (/dessert/.test(cuisineText)) return "sweets";
+  if (/seafood/.test(cuisineText)) return "seafood";
+  if (/chicken|mutton|lamb|kebab|tikka|kofta|curry|paneer|punjabi/.test(text)) return "curry";
+  if (/dessert/.test(cuisineText)) return "sweets";
+  if (/biryani/.test(cuisineText)) return "biryani";
+  if (/south indian|dosa/.test(cuisineText)) return "dosa";
+  if (/chinese/.test(cuisineText)) return "chinese";
+  if (/seafood/.test(cuisineText)) return "seafood";
+  if (/healthy/.test(cuisineText)) return "healthy";
+  if (/street food/.test(cuisineText)) return "street";
   return "curry";
 }
 

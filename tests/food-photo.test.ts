@@ -10,6 +10,15 @@ test("restaurant photography follows named food specialities", () => {
   assert.equal(restaurantImage({ id: "example-sweets", name: "Sweet Corner", cuisine: "Chinese" }), "/food/sweets.jpg");
 });
 
+test("dish photography follows the dish name before a generic restaurant cuisine", () => {
+  const chicken = allDishes.find((dish) => /chettinad chicken/i.test(dish.name));
+  const dosa = allDishes.find((dish) => /masala dosa/i.test(dish.name));
+  assert.ok(chicken);
+  assert.ok(dosa);
+  assert.equal(dishImage({ id: chicken.id, name: chicken.name, restaurantCuisine: "South Indian" }), "/food/curry.jpg");
+  assert.equal(dishImage({ id: dosa.id, name: dosa.name, restaurantCuisine: "North Indian" }), "/food/dosa.jpg");
+});
+
 test("photo mapping stays tied to catalog IDs when result order or filters change", () => {
   const restaurantBaseline = new Map(allRestaurants.map((restaurant) => [restaurant.id, restaurantImage(restaurant)]));
   const restaurantSubset = allRestaurants.filter((restaurant) => restaurant.city === "Mumbai").reverse();

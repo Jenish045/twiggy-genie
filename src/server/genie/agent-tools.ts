@@ -24,7 +24,7 @@ const groupSchema = z.object({
 }).strict();
 
 export const agentToolDefinitions = [
-  { name: "discover_food", description: "One-call food discovery workflow. Use when the user wants restaurant recommendations, best dishes, safe menu choices, budget-aware suggestions, or restaurant/menu comparisons. The application searches real restaurants, opens up to three relevant menus, enforces saved and explicit restrictions, and returns actual prices and ETA. Use maxBudget in rupees and maxEtaMinutes only when the user explicitly gives a time limit; never infer a budget. Use dishQuery when the user names a dish. Set includeDishes when the user asks what to eat or wants dish recommendations. Pass restaurantIds for a follow-up comparison.", inputSchema: discoverSchema },
+  { name: "discover_food", description: "One-call food discovery workflow. Use when the user wants restaurant recommendations, best dishes, safe menu choices, budget-aware suggestions, or restaurant/menu comparisons. The application searches real restaurants, opens up to three relevant menus, enforces saved and explicit restrictions, and returns actual prices and ETA. Use search only when the user names a restaurant or cuisine; never put cravings, moods, dishes, dietary needs, allergens, or spice words in search. Use dishQuery only when the user names a specific dish. Use maxBudget in rupees and maxEtaMinutes only when the user explicitly gives a time limit; never infer a budget. Set includeDishes when the user asks what to eat or wants dish recommendations. Pass restaurantIds for a follow-up comparison.", inputSchema: discoverSchema },
   { name: "weather_recommendations", description: "Get live weather and safe real-menu recommendations for a supported city. Use when the user asks what to eat for today's weather, rain, heat, or forecast. Saved and explicit allergens and diet are enforced by the application; maxBudget is in rupees.", inputSchema: weatherSchema },
   { name: "group_order", description: "Manage an authenticated shared group order: list/get, create, join by invitation, add/change a participant's dish, lock, revoke invitations, preview, or confirm checkout. Use only the existing group ID or invitation token the user supplied or saw earlier. Every participant's diet, allergens and budget are checked by the backend. Confirm only after the user clearly approves the preview.", inputSchema: groupSchema },
 ] as const;
@@ -117,8 +117,14 @@ export async function executeAgentTool(userId: string, name: string, rawInput: u
   }
   const definition = agentToolDefinitions.find((tool) => tool.name === name);
   if (!definition) return { ok: false, code: "unknown_tool", message: "That Genie action is unavailable." };
-  const parsed = definition.inputSchema.safeParse(rawInput);
-  if (!parsed.success) return { ok: false, code: "invalid_input", message: "Some details are missing or invalid. Please check the request and try again." };
+  const normalizedInput = rawInput && typeof rawInput === "object" && !Array.isArray(rawInput)
+    ? Object.fromEntries(Object.entries(rawInput).filter(([, value]) => value !== null))
+    : rawInput;
+  const parsed = definition.inputSchema.safeParse(normalizedInput);
+  if (!parsed.success) {
+    const fields = parsed.error.issues.map((issue) => `${issue.path.join(".") || "input"} (${issue.code})`).join(", ");
+    return { ok: false, code: "invalid_input", message: `Some details are missing or invalid. Review these fields and try again: ${fields}.` };
+  }
   try {
     if (name === "discover_food") {
       const input = parsed.data as z.infer<typeof discoverSchema>; const data = await discoverFood(userId, input, restrictions, fixture?.discovery);

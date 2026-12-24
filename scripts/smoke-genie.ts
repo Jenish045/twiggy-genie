@@ -9,7 +9,7 @@ if (!databaseUrl) throw new Error("DATABASE_URL is required for live Genie testi
 const database = neon(databaseUrl);
 let userId: string | undefined;
 
-type ChatEvent = { type: string; text?: string; name?: string; status?: string; label?: string; message?: string; model?: string; fallback?: boolean; retries?: number };
+type ChatEvent = { type: string; text?: string; name?: string; data?: unknown; status?: string; label?: string; message?: string; model?: string; fallback?: boolean; retries?: number };
 async function main() {
   let token = "";
   try {
@@ -21,7 +21,7 @@ async function main() {
     const profile = await profileResponse.json() as { profile: { userId: string } };
     userId = profile.profile.userId;
 
-    const history: Array<{ role: "user" | "model"; text: string }> = [];
+    const history: Array<{ role: "user" | "model" | "tool"; text: string }> = [];
     async function chat(message: string) {
       const response = await fetch(`${baseUrl}/api/genie/chat`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ message, history }) });
       assert.equal(response.status, 200);
@@ -35,13 +35,15 @@ async function main() {
       assert.ok(final, "agent emits a completion event");
       assert.ok(answer.length > 0, "agent streams a real answer");
       history.push({ role: "user", text: message }, { role: "model", text: answer });
+      for (const item of events) if (item.type === "toolContext" && item.name) history.push({ role: "tool", text: `${item.name}: ${JSON.stringify(item.data ?? {})}` });
       return { answer, events, model: final.model, fallback: final.fallback, retries: final.retries };
     }
 
     const first = await chat("Find a spicy vegetarian dish under ₹300, no peanuts.");
     const firstTools = first.events.filter((item) => item.type === "tool" && item.status === "success").map((item) => item.name);
-    assert.ok(firstTools.includes("search_restaurants"), `Gemini did not search restaurants: ${first.answer}`);
-    assert.ok(firstTools.includes("get_menu"), `Gemini did not read a real menu: ${first.answer}`);
+    const usedCombinedDiscovery = firstTools.includes("discover_food");
+    assert.ok(usedCombinedDiscovery || firstTools.includes("search_restaurants"), `Gemini did not search restaurants or use combined food discovery: ${first.answer}`);
+    assert.ok(usedCombinedDiscovery || firstTools.includes("get_menu"), `Gemini did not read a real menu or use combined food discovery: ${first.answer}`);
     assert.match(first.answer, /₹|under|spicy|restaurant|dish/i);
 
     const second = await chat("Add two of the second dish you found.");
