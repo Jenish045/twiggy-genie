@@ -1,44 +1,72 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
-
-# dependencies
-/node_modules
-/.pnp
+# Dependencies
+/node_modules/
+/.pnp/
 .pnp.*
 .yarn/*
-!.yarn/patches
-!.yarn/plugins
-!.yarn/releases
-!.yarn/versions
+!.yarn/patches/
+!.yarn/plugins/
+!.yarn/releases/
+!.yarn/versions/
 
-# testing
-/coverage
-
-# next.js
+# Next.js
 /.next/
 /out/
+/build/
+/dist/
+/next-env.d.ts
 
-# production
-/build
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
 
-# misc
-.DS_Store
-*.pem
+# Deployment configuration
+.vercel/
 
-# debug
+# Generated test and coverage output
+/coverage/
+/test-results/
+/playwright-report/
+/playwright/.cache/
+/.nyc_output/
+
+# Generated reports and screenshots
+/docs/
+/artifacts/
+/public/ 
+
+# Development/reference material
+/AGENTS.md
+/ARCHITECTURE.md
+/DESIGN_SYSTEM.md
+/references/competition-brief/
+/references/design-inspiration/
+/UI_References/
+
+# Debug logs
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
+*.log
 
-# env files (can opt-in for committing if needed)
-.env*
-
-# vercel
-.vercel
-
-# typescript
+# TypeScript
 *.tsbuildinfo
-next-env.d.ts
 
-test-results/
-playwright-report/
+# Certificates and keys
+*.pem
+*.key
+
+# Operating system files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# IDE files
+.idea/
+.vscode/
+
+# Temporary files
+*.tmp
+*.temp
+*.bak

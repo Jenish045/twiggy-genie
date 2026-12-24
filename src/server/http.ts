@@ -10,7 +10,7 @@ export function handleApiError(error: unknown) {
   const message = error instanceof Error ? error.message : "Unexpected server error";
   if (/DATABASE_URL|BETTER_AUTH_SECRET|BETTER_AUTH_URL/.test(message)) return jsonError("Service is not configured", 503);
   if (/not found/i.test(message)) return jsonError(message, 404);
-  if (/forbidden|not allowed|closed|diet|allergen|budget|approval|confirmation|expired|already placed|invalid|empty/i.test(message)) return jsonError(message, 409);
+  if (/forbidden|not allowed|only the host|only host|closed|diet|allergen|budget|approval|confirmation|expired|already placed|invalid|empty|group|locked|accepting/i.test(message)) return jsonError(message, 409);
   console.error("Twiggy API error", error);
   return jsonError("Unexpected server error", 500);
 }

@@ -21,7 +21,7 @@ export async function getUserProfile(userId: string) {
   return profile;
 }
 
-export async function searchRestaurants(filters: { city?: string; cuisine?: string; maxPrice?: number; minRating?: number; openOnly?: boolean; vegetarian?: boolean; search?: string }) {
+export async function searchRestaurants(filters: { city?: string; cuisine?: string; maxPrice?: number; minRating?: number; openOnly?: boolean; vegetarian?: boolean; search?: string; dishQuery?: string }) {
   const conditions = [];
   if (filters.city) conditions.push(eq(restaurants.city, filters.city));
   if (filters.cuisine) conditions.push(eq(restaurants.cuisine, filters.cuisine));
@@ -30,6 +30,10 @@ export async function searchRestaurants(filters: { city?: string; cuisine?: stri
   if (filters.openOnly) conditions.push(eq(restaurants.isOpen, true));
   if (filters.search) conditions.push(or(ilike(restaurants.name, `%${filters.search}%`), ilike(restaurants.cuisine, `%${filters.search}%`))!);
   if (filters.vegetarian) conditions.push(exists(getDatabase().select({ id: dishes.id }).from(dishes).where(and(eq(dishes.restaurantId, restaurants.id), eq(dishes.vegType, "veg")))));
+  if (filters.dishQuery) {
+    const terms = filters.dishQuery.split("|").map((term) => term.trim()).filter(Boolean).slice(0, 8);
+    if (terms.length) conditions.push(exists(getDatabase().select({ id: dishes.id }).from(dishes).where(and(eq(dishes.restaurantId, restaurants.id), or(...terms.map((term) => ilike(dishes.name, `%${term}%`)))))));
+  }
   return getDatabase().select().from(restaurants).where(conditions.length ? and(...conditions) : undefined).orderBy(desc(restaurants.rating), asc(restaurants.name));
 }
 
@@ -106,25 +110,27 @@ export async function changeCartItem(userId: string, itemId: string, quantity: n
   return viewCart(userId);
 }
 
-async function validatedCart(userId: string) {
+async function validatedCart(userId: string, groupValidated = false) {
   const result = await viewCart(userId);
   if (!result.cart || result.items.length === 0) throw new Error("Cart is empty");
   if (!result.restaurant?.isOpen) throw new Error("Restaurant is closed and cannot take orders");
   const profile = await getUserProfile(userId);
-  for (const { dish } of result.items) assertDishSafe(dish, profile);
-  if (profile.defaultBudget !== null && result.total > profile.defaultBudget) throw new Error("Order exceeds your default budget");
+  if (!groupValidated) {
+    for (const { dish } of result.items) assertDishSafe(dish, profile);
+    if (profile.defaultBudget !== null && result.total > profile.defaultBudget) throw new Error("Order exceeds your default budget");
+  }
   return { ...result, profile };
 }
 
-export async function previewOrder(userId: string) {
-  const cart = await validatedCart(userId);
+export async function previewOrder(userId: string, groupValidated = false) {
+  const cart = await validatedCart(userId, groupValidated);
   const expiresAt = new Date(Date.now() + CONFIRMATION_TTL_MS);
   const [confirmation] = await getDatabase().insert(confirmations).values({ userId, cartId: cart.cart!.id, cartVersion: cart.cart!.version, total: cart.total, expiresAt }).returning({ id: confirmations.id, expiresAt: confirmations.expiresAt });
   return { restaurant: cart.restaurant, items: cart.items.map(({ item, dish }) => ({ dishId: dish.id, name: dish.name, quantity: item.quantity, unitPrice: item.unitPrice, total: item.quantity * item.unitPrice })), subtotal: cart.subtotal, deliveryFee: cart.deliveryFee, total: cart.total, etaMinutes: cart.etaMinutes, confirmationId: confirmation.id, confirmationExpiresAt: confirmation.expiresAt, additionalApprovalRequired: cart.total > 2000 };
 }
 
-export async function placeOrder(userId: string, confirmationId: string, approveOver2000: boolean) {
-  const cart = await validatedCart(userId);
+export async function placeOrder(userId: string, confirmationId: string, approveOver2000: boolean, groupValidated = false) {
+  const cart = await validatedCart(userId, groupValidated);
   const [confirmation] = await getDatabase().select().from(confirmations).where(and(eq(confirmations.id, confirmationId), eq(confirmations.userId, userId))).limit(1);
   if (!confirmation || confirmation.consumedAt || confirmation.expiresAt <= new Date()) throw new Error("Confirmation is invalid, expired, or already used");
   if (confirmation.cartId !== cart.cart?.id || confirmation.cartVersion !== cart.cart?.version || confirmation.total !== cart.total) throw new Error("Cart changed after preview; preview the order again");

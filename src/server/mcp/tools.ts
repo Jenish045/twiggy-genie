@@ -22,7 +22,7 @@ export const toolSchemas = {
 
 export type GenieToolName = keyof typeof toolSchemas;
 export type GenieToolInput<K extends GenieToolName> = z.infer<(typeof toolSchemas)[K]>;
-export type GenieToolResult = { ok: true; data: unknown } | { ok: false; message: string; code: string };
+export type GenieToolResult = { ok: true; data: unknown; operations?: number } | { ok: false; message: string; code: string };
 
 function publicCart(cart: Awaited<ReturnType<typeof viewCart>>) {
   return { restaurant: cart.restaurant ? { name: cart.restaurant.name } : null, items: cart.items.map(({ item, dish }) => ({ itemId: item.id, dishId: dish.id, name: dish.name, quantity: item.quantity, unitPrice: item.unitPrice, total: item.unitPrice * item.quantity, vegType: dish.vegType, allergens: dish.allergens })), subtotal: cart.subtotal, deliveryFee: cart.deliveryFee, total: cart.total, etaMinutes: cart.etaMinutes };
@@ -83,12 +83,9 @@ async function executeParsedTool(userId: string, name: GenieToolName, input: unk
   }
 }
 
-export async function executeGenieTool(userId: string, name: GenieToolName, input: unknown, operationId?: string | number): Promise<GenieToolResult> {
-  const mutation = name === "add_to_cart" || name === "place_order" || name === "cancel_order";
+export async function executeIdempotentOperation(userId: string, name: string, input: unknown, operationId: string | number, work: () => Promise<GenieToolResult>): Promise<GenieToolResult> {
   const inputKey = typeof input === "object" && input !== null && "idempotencyKey" in input && typeof input.idempotencyKey === "string" ? input.idempotencyKey : undefined;
-  const effectiveId = inputKey ?? operationId;
-  if (!mutation || effectiveId === undefined) return executeParsedTool(userId, name, input);
-  const key = String(effectiveId).slice(0, 120);
+  const key = String(inputKey ?? operationId).slice(0, 120);
   const inputHash = createHash("sha256").update(`${name}:${JSON.stringify(input)}`).digest("hex");
   const db = getDatabase();
   const [existing] = await db.select().from(toolIdempotency).where(and(eq(toolIdempotency.userId, userId), eq(toolIdempotency.key, key))).limit(1);
@@ -104,9 +101,17 @@ export async function executeGenieTool(userId: string, name: GenieToolName, inpu
     if (raced?.status === "completed" && raced.result) return raced.result as unknown as GenieToolResult;
     return { ok: false, code: "action_in_progress", message: "That action is still being processed. Please check the cart before trying again." };
   }
-  const result = await executeParsedTool(userId, name, input);
+  let result: GenieToolResult;
+  try { result = await work(); }
+  catch (error) { result = { ok: false, code: "operation_rejected", message: error instanceof Error ? error.message : "That action could not be completed." }; }
   await db.update(toolIdempotency).set({ status: "completed", result: result as unknown as Record<string, unknown> }).where(eq(toolIdempotency.id, reserved.id));
   return result;
+}
+
+export async function executeGenieTool(userId: string, name: GenieToolName, input: unknown, operationId?: string | number): Promise<GenieToolResult> {
+  const mutation = name === "add_to_cart" || name === "place_order" || name === "cancel_order";
+  if (!mutation || operationId === undefined) return executeParsedTool(userId, name, input);
+  return executeIdempotentOperation(userId, name, input, operationId, () => executeParsedTool(userId, name, input));
 }
 
 export function isGenieToolName(value: string): value is GenieToolName {

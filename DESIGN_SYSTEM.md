@@ -1,38 +1,45 @@
-# Twiggy design system
+# Twiggy Genie design system
 
-## Brand direction
+## Direction
 
-Twiggy is a warm, editorial food discovery experience. The interface should feel personal and appetising, with calm space around food photography and clear controls. Use one visual language across discovery, Genie, account, cart and order screens.
+Twiggy Genie is a warm, food-first ordering product. The interface pairs editorial food imagery and expressive Fraunces headings with compact, readable DM Sans controls. Genie is a primary ordering path on the homepage and a full conversational workspace; conventional browsing stays available through the same navigation.
+
+The four inspected references in `references/UI_References/` combine food-led hero compositions, dense but clear menu cards, restaurant browsing, and focused AI workspaces. The implementation uses those layout cues while keeping the supplied dataset and Indian menu context central. Competition-brief screenshots are requirements, not visual references.
 
 ## Tokens
 
 | Token | Value | Use |
 |---|---|---|
-| Paper | `#FBF8F1` | Main page canvas |
-| White | `#FFFEFA` | Cards and controls |
-| Ink | `#282621` | Primary text and dark buttons |
-| Muted | `#827D72` | Supporting copy |
-| Coral | `#E9654F` | Primary action and highlights |
-| Sage | `#647B60` | Positive status and secondary accent |
-| Sage pale | `#E8EEE4` | Soft panel backgrounds |
-| Saffron | `#EDB74B` | Occasional warm detail |
-| Line | `#EAE5DA` | Borders and dividers |
+| Canvas | `#FAF7F0` | Main page background |
+| Surface | `#FFFDF9` | Cards, menus and controls |
+| Ink | `#292721` | Primary text |
+| Muted | `#797365` | Supporting text and metadata |
+| Tomato | `#E85F48` | Primary actions and selected emphasis |
+| Tomato dark | `#C94B37` | Pressed and high-contrast accent |
+| Sage | `#637C5C` | Positive and dietary-safe context |
+| Saffron | `#E9B74F` | Small highlights and rating details |
+| Border | `#E8E2D6` | Dividers, outlines and field edges |
 
-DM Sans is the interface face; Fraunces is reserved for large editorial headings. Keep small labels tracked and quiet. Use coral for one clear action per area, sage for calm success states, and saffron sparingly.
+DM Sans is used for interface text. Fraunces is reserved for editorial headlines and select menu titles. Body text remains readable at 13–15px; compact metadata uses 10–11px with strong contrast. Content uses a 1,200px maximum width, a 4/8/12/16/24/32/48/64 spacing rhythm, and 16–26px card radii.
 
-## Components and behaviour
+## Layout and components
 
-- Navigation stays consistent and sticky on wide screens; mobile keeps the brand and one compact explore control.
-- Buttons use rounded pill geometry, legible labels, and visible disabled states. Primary actions use coral; secondary actions stay quiet or use ink.
-- Cards use warm white, fine neutral borders, 16–20px corners, and restrained hover lift. Food imagery must not imply menu details that are not present in the data.
-- Forms have explicit labels, keyboard focus, comfortable touch targets, and clear validation/error states.
-- Motion is short and purposeful. Respect `prefers-reduced-motion`.
-- Responsive layouts collapse columns before text or controls become cramped. Avoid horizontal overflow at phone widths.
+- Desktop navigation keeps Explore, Genie, Group Order and Weather visible. Cart, account and city controls have independent, non-overlapping space. Mobile navigation opens a full-width surface with touch-size links.
+- The homepage gives Genie a real prompt field and safe, budget-free suggestion starters above discovery sections.
+- Genie uses a conversation/result column and a contextual basket panel. On smaller screens it becomes a single column, with the basket following the conversation.
+- Restaurant and dish cards use a consistent image ratio, actual dataset details, clear price emphasis and explicit favorite or add controls.
+- Restaurant details pair a hero image with verified metadata and a full menu grid. Diet and price filters remain available without inventing dish categories.
+- Group ordering uses the same light surfaces and coral primary action as browse and checkout.
+- Fields have visible labels, focus rings, keyboard access and error/empty/loading states.
 
-## Current preview boundary
+## Images
 
-Homepage, restaurant discovery, and Genie workspace are visual foundations. Restaurant metadata comes from the supplied JSON dataset. Food photos are illustrative remote Unsplash images. The Genie composer only displays local preview interactions; it does not call a model, MCP tool, API, or commerce service. Restaurant cards do not place orders.
+Restaurant and dish art currently uses deterministic local SVG illustrations keyed by original source IDs. This does not meet the requested real-photo requirement. `src/lib/food-photo-manifest.json` is the target mapping for licensed local raster photographs; it currently has no restaurant or dish mappings. `npm run images:check` validates actual local photo coverage and therefore currently fails. See `docs/IMAGE_SOURCES.md` for the source record and exact coverage.
 
-## Component provenance
+## Motion and accessibility
 
-The current components are original project code and use the existing Tailwind CSS setup. No third-party template or paid block was copied. Future adopted components must be checked for license compatibility and adapted to these tokens before use.
+Card entry uses a short stagger, cards lift slightly on hover, imagery reveals with a restrained scale, and buttons/popovers have visible state transitions. Reduced-motion preferences disable decorative movement. Keyboard focus is visible, city selection exposes dialog/listbox state, and touch controls keep comfortable hit targets.
+
+## Product boundaries
+
+Restaurant, dish, rating, price, opening and dietary facts come from the supplied dataset and Neon-backed services. ETA is shown only when the API supplies an estimate. Food illustration is visual decoration; authoritative dietary, allergen, budget, membership and ordering checks remain in backend services. Genie uses only the configured Gemini Flash-Lite path in production.

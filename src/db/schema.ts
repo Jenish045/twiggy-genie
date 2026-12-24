@@ -1,4 +1,4 @@
-import { boolean, check, foreignKey, index, integer, jsonb, pgTable, real, smallint, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, real, smallint, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { relations, sql } from "drizzle-orm";
 
 export const user = pgTable("user", {
@@ -80,6 +80,11 @@ export const orderItems = pgTable("order_items", {
   id: uuid("id").defaultRandom().primaryKey(), orderId: uuid("order_id").notNull().references(() => orders.id, { onDelete: "cascade" }),
   dishId: text("dish_id").notNull().references(() => dishes.id, { onDelete: "restrict" }), dishName: text("dish_name").notNull(), quantity: integer("quantity").notNull(), unitPrice: integer("unit_price").notNull(),
 });
+export const restaurantFavorites = pgTable("restaurant_favorites", {
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  restaurantId: text("restaurant_id").notNull().references(() => restaurants.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [primaryKey({ columns: [table.userId, table.restaurantId] }), index("restaurant_favorites_user_idx").on(table.userId)]);
 
 export const toolIdempotency = pgTable("tool_idempotency", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -92,6 +97,27 @@ export const orderStatusHistory = pgTable("order_status_history", {
   id: uuid("id").defaultRandom().primaryKey(), orderId: uuid("order_id").notNull().references(() => orders.id, { onDelete: "cascade" }),
   status: text("status").notNull(), createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [index("order_status_history_idx").on(table.orderId, table.createdAt)]);
+export const groupOrders = pgTable("group_orders", {
+  id: uuid("id").defaultRandom().primaryKey(), hostUserId: text("host_user_id").notNull().references(() => user.id, { onDelete: "restrict" }),
+  restaurantId: text("restaurant_id").notNull().references(() => restaurants.id, { onDelete: "restrict" }),
+  status: text("status", { enum: ["open", "locked", "ordered", "cancelled"] }).notNull().default("open"),
+  orderId: uuid("order_id").references(() => orders.id, { onDelete: "restrict" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(), updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [index("group_orders_host_idx").on(table.hostUserId, table.createdAt)]);
+export const groupMembers = pgTable("group_members", {
+  groupId: uuid("group_id").notNull().references(() => groupOrders.id, { onDelete: "cascade" }), userId: text("user_id").notNull().references(() => user.id, { onDelete: "restrict" }),
+  role: text("role", { enum: ["host", "participant"] }).notNull().default("participant"), diet: text("diet", { enum: ["veg", "eggetarian", "nonveg", "jain"] }).notNull(), allergens: jsonb("allergens").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [uniqueIndex("group_member_unique_idx").on(table.groupId, table.userId), index("group_members_user_idx").on(table.userId)]);
+export const groupInvitations = pgTable("group_invitations", {
+  id: uuid("id").defaultRandom().primaryKey(), groupId: uuid("group_id").notNull().references(() => groupOrders.id, { onDelete: "cascade" }), tokenHash: text("token_hash").notNull().unique(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(), revokedAt: timestamp("revoked_at", { withTimezone: true }), createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [index("group_invitation_active_idx").on(table.groupId, table.expiresAt)]);
+export const groupItems = pgTable("group_items", {
+  id: uuid("id").defaultRandom().primaryKey(), groupId: uuid("group_id").notNull().references(() => groupOrders.id, { onDelete: "cascade" }), addedBy: text("added_by").notNull().references(() => user.id, { onDelete: "restrict" }),
+  dishId: text("dish_id").notNull().references(() => dishes.id, { onDelete: "restrict" }), quantity: integer("quantity").notNull(), unitPrice: integer("unit_price").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(), updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [index("group_items_group_idx").on(table.groupId), index("group_items_owner_idx").on(table.groupId, table.addedBy), check("group_item_quantity_check", sql`${table.quantity} between 1 and 99`)]);
 export const confirmations = pgTable("confirmations", {
   id: uuid("id").defaultRandom().primaryKey(), userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
   cartId: uuid("cart_id").notNull().references(() => carts.id, { onDelete: "cascade" }), cartVersion: integer("cart_version").notNull(),
@@ -106,4 +132,4 @@ export const cartRelations = relations(carts, ({ one, many }) => ({ user: one(us
 export const cartItemRelations = relations(cartItems, ({ one }) => ({ cart: one(carts, { fields: [cartItems.cartId], references: [carts.id] }), dish: one(dishes, { fields: [cartItems.dishId], references: [dishes.id] }) }));
 export const orderRelations = relations(orders, ({ one, many }) => ({ user: one(user, { fields: [orders.userId], references: [user.id] }), items: many(orderItems), statuses: many(orderStatusHistory) }));
 
-export const schema = { user, session, account, verification, userProfiles, apiTokens, evaluationRateLimits, toolIdempotency, restaurants, dishes, carts, cartItems, orders, orderItems, orderStatusHistory, confirmations };
+export const schema = { user, session, account, verification, userProfiles, apiTokens, evaluationRateLimits, restaurantFavorites, toolIdempotency, groupOrders, groupMembers, groupInvitations, groupItems, restaurants, dishes, carts, cartItems, orders, orderItems, orderStatusHistory, confirmations };

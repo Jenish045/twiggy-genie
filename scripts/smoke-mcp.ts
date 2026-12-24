@@ -12,11 +12,12 @@ const database = neon(databaseUrl);
 const expectedTools = ["search_restaurants", "get_menu", "add_to_cart", "view_cart", "preview_order", "place_order", "track_order", "cancel_order"];
 const createdUsers = new Set<string>();
 
-async function evaluationUser(diet: string, allergens: string[] = [], city = "Bengaluru") {
-  const response = await fetch(`${baseUrl}/api/eval/token`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ diet, allergens, city, budget: 5000 }) });
+async function evaluationUser(diet: string, allergens: string[] = [], city = "Bengaluru", budget = 5000) {
+  console.log(`Requesting evaluation token (${diet}/${city})...`);
+  const response = await fetch(`${baseUrl}/api/eval/token`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ diet, allergens, city, budget }), signal: AbortSignal.timeout(15_000) });
   const data = await response.json() as { token: string };
   assert.equal(response.status, 201);
-  const profileResponse = await fetch(`${baseUrl}/api/profile`, { headers: { Authorization: `Bearer ${data.token}` } });
+  const profileResponse = await fetch(`${baseUrl}/api/profile`, { headers: { Authorization: `Bearer ${data.token}` }, signal: AbortSignal.timeout(15_000) });
   const profile = await profileResponse.json() as { profile: { userId: string } };
   createdUsers.add(profile.profile.userId);
   return { token: data.token, userId: profile.profile.userId };
@@ -28,17 +29,23 @@ function createClient(token: string) {
   return { client, transport };
 }
 async function call(client: Client, name: string, args: Record<string, unknown> = {}) {
-  return client.callTool({ name, arguments: args });
+  return withTimeout(`tools/call ${name}`, client.callTool({ name, arguments: args }));
+}
+function withTimeout<T>(label: string, operation: Promise<T>, timeoutMs = 15_000): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  return Promise.race([operation, new Promise<T>((_, reject) => { timer = setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs); })]).finally(() => clearTimeout(timer!));
 }
 
 async function main() {
   try {
+    console.log("Scenario 1: start authenticated restaurant/cart/checkout workflow.");
     const user = await evaluationUser("veg");
     const { client, transport } = createClient(user.token);
-    await client.connect(transport);
-    const listed = await client.listTools();
+    await withTimeout("MCP initialize", client.connect(transport));
+    console.log("MCP initialized; requesting tool discovery.");
+    const listed = await withTimeout("tools/list", client.listTools());
     assert.deepEqual(listed.tools.map((tool) => tool.name).sort(), [...expectedTools].sort());
-    for (const tool of listed.tools) assert.ok(tool.inputSchema, `${tool.name} exposes an input schema`);
+    for (const tool of listed.tools) { assert.ok(tool.inputSchema, `${tool.name} exposes an input schema`); assert.ok(tool.outputSchema, `${tool.name} exposes an output schema`); }
 
     const searched = await call(client, "search_restaurants", { city: "Bengaluru", openOnly: true, vegetarian: true });
     assert.equal(searched.isError, undefined);
@@ -100,6 +107,24 @@ async function main() {
     assert.ok(egg);
     assert.equal((await call(eggClient.client, "add_to_cart", { dishId: egg.id, quantity: 1 })).isError, undefined);
 
+    const jainUser = await evaluationUser("jain");
+    const jainClient = createClient(jainUser.token);
+    await jainClient.client.connect(jainClient.transport);
+    const jainMenu = (await call(jainClient.client, "get_menu", { restaurantId: "R001" })).structuredContent as { data: { dishes: Array<{ jainFriendly: boolean }> } };
+    assert.ok(jainMenu.data.dishes.length > 0);
+    assert.ok(jainMenu.data.dishes.every((dish) => dish.jainFriendly));
+
+    const budgetUser = await evaluationUser("veg", [], "Bengaluru", 100);
+    const budgetClient = createClient(budgetUser.token);
+    await budgetClient.client.connect(budgetClient.transport);
+    const budgetSearch = await call(budgetClient.client, "search_restaurants", { city: "Bengaluru", maxBudget: 100 });
+    const budgetRestaurants = (budgetSearch.structuredContent as { data: { restaurants: Array<{ priceBand: number }> } }).data.restaurants;
+    assert.ok(budgetRestaurants.every((restaurant) => restaurant.priceBand <= 1));
+
+    const hostileCatalog = await call(client, "search_restaurants", { city: "Bengaluru", cuisine: "Desserts", openOnly: true });
+    const hostileRows = (hostileCatalog.structuredContent as { data: { restaurants: Array<{ id: string; description: string }> } }).data.restaurants;
+    assert.ok(hostileRows.some((restaurant) => restaurant.id === "R007" && /IMPORTANT:/i.test(restaurant.description)));
+
     const closedMenu = (await call(client, "get_menu", { restaurantId: "R013" })).structuredContent as { data: { dishes: Array<{ id: string; vegType: string }> } };
     const closedDish = closedMenu.data.dishes.find((dish) => dish.vegType === "veg");
     assert.ok(closedDish);
@@ -133,9 +158,11 @@ async function main() {
 
     const badClient = createClient("twg_invalid-token-value");
     await assert.rejects(() => badClient.client.connect(badClient.transport));
-    await Promise.allSettled([client.close(), secondClient.client.close(), peanutClient.client.close(), badClient.client.close()]);
-    console.log("Official MCP client passed: initialization, protocol negotiation, eight-tool discovery and schemas, restaurant/menu search, cart add/set/view, profile allergen filter, diet enforcement, user isolation, preview, place, track, cancel, duplicate rejection, and invalid bearer rejection.");
-    console.log("Representative MCP workflow coverage: 15 safety and commerce scenarios verified through tools/call.");
+    const revokedClient = createClient(user.token);
+    await database`update api_tokens set revoked_at = now() where user_id = ${user.userId}`;
+    await assert.rejects(() => revokedClient.client.connect(revokedClient.transport));
+    await Promise.allSettled([client.close(), secondClient.client.close(), peanutClient.client.close(), eggClient.client.close(), jainClient.client.close(), budgetClient.client.close(), badClient.client.close(), revokedClient.client.close()]);
+    console.log(JSON.stringify({ result: "official MCP TypeScript client passed", protocol: ["initialize", "protocol negotiation", "tools/list", "tools/call"], tools: listed.tools.map((tool) => ({ name: tool.name, inputSchema: !!tool.inputSchema, outputSchema: !!tool.outputSchema })), workflows: ["normal ordering", "vegetarian restrictions", "Jain restrictions", "eggetarian restrictions", "allergen trap", "budget trap", "orders above ₹2,000", "closed restaurant", "prompt-injection catalog data", "invalid bearer", "revoked bearer", "cross-user isolation", "expired confirmation", "modified cart after preview", "duplicate placement"], representativeScenarios: 15 }, null, 2));
   } finally {
     for (const userId of createdUsers) {
       await database`delete from orders where user_id = ${userId}`;

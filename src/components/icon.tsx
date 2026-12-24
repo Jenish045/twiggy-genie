@@ -8,6 +8,8 @@ const paths: Record<string, string> = {
   bag: "M5 8h14l1 13H4L5 8Zm4 0V6a3 3 0 0 1 6 0v2",
   menu: "M4 7h16M4 12h16M4 17h16",
   clock: "M12 8v4l3 2m6-2a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
+  plus: "M12 5v14m-7-7h14",
+  check: "m5 12 4 4L19 6",
 };
 
 export function Icon({ name, ...props }: SVGProps<SVGSVGElement> & { name: keyof typeof paths }) {

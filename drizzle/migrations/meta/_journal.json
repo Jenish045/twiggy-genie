@@ -36,6 +36,20 @@
       "when": 1798027945471,
       "tag": "0004_first_marrow",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798033860907,
+      "tag": "0005_oval_thunderbolts",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798085438420,
+      "tag": "0006_demonic_hellion",
+      "breakpoints": true
     }
   ]
 }
