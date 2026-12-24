@@ -33,7 +33,7 @@
 # Generated reports and screenshots
 /docs/
 /artifacts/
-/public/ 
+
 
 # Development/reference material
 /AGENTS.md
