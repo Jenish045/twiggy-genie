@@ -41,12 +41,13 @@ export function RestaurantDiscovery() {
     if (vegetarian) params.set("vegetarian", "true"); if (openOnly) params.set("open", "true");
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setBusy(true); setError("");
+    const timeout = setTimeout(() => controller.abort(new DOMException("Restaurant search took too long. Please try again.", "TimeoutError")), 12_000);
     void fetch(`/api/restaurants?${params}`, { signal: controller.signal, cache: "no-store" }).then(async (response) => {
       const data = await response.json() as { restaurants?: RestaurantRow[]; error?: string };
       if (!response.ok) throw new Error(data.error ?? "Restaurant discovery is unavailable.");
       setRows(data.restaurants ?? []);
-    }).catch((reason: unknown) => { if (!(reason instanceof DOMException && reason.name === "AbortError")) { setError(reason instanceof Error ? reason.message : "Restaurant discovery is unavailable."); setRows([]); } }).finally(() => { if (!controller.signal.aborted) setBusy(false); });
-    return () => controller.abort();
+    }).catch((reason: unknown) => { if (reason instanceof DOMException && reason.name === "AbortError" && controller.signal.reason instanceof DOMException && controller.signal.reason.name !== "TimeoutError") return; setError(reason instanceof Error ? reason.message : "Restaurant discovery is unavailable."); setRows([]); }).finally(() => { clearTimeout(timeout); if (!controller.signal.aborted || controller.signal.reason instanceof DOMException && controller.signal.reason.name === "TimeoutError") setBusy(false); });
+    return () => { clearTimeout(timeout); controller.abort(); };
   }, [city, cuisine, query, maxPrice, minRating, vegetarian, openOnly]);
 
   const sorted = useMemo(() => [...rows].sort((a, b) => sort === "rating" ? b.rating - a.rating : sort === "price" ? (a.minPrice ?? 99999) - (b.minPrice ?? 99999) : a.name.localeCompare(b.name)), [rows, sort]);

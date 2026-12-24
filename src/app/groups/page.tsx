@@ -22,6 +22,7 @@ export default function GroupsPage() {
   const router = useRouter();
   const [token, setToken] = useState("");
   const [restaurantId, setRestaurantId] = useState("");
+  const [city, setCity] = useState("Bengaluru");
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
   const [menu, setMenu] = useState<MenuDish[]>([]);
   const [invite, setInvite] = useState("");
@@ -48,15 +49,33 @@ export default function GroupsPage() {
 
   useEffect(() => {
     const city = localStorage.getItem("twiggy.city") ?? "Bengaluru";
+    // Hydrate the shared city before loading available group restaurants.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setCity(city);
     void fetch(`/api/restaurants?city=${encodeURIComponent(city)}&open=true`, { cache: "no-store" })
       .then((response) => response.json())
       .then((data: { restaurants?: Restaurant[] }) => {
         const available = data.restaurants ?? [];
         setRestaurants(available);
-        setRestaurantId((current) => current || available[0]?.id || "");
       })
       .catch(() => setError("Could not load restaurants. Please retry shortly."));
   }, []);
+
+  useEffect(() => {
+    const sync = (event: Event) => {
+      const nextCity = (event as CustomEvent<string>).detail;
+      if (!nextCity || nextCity === city) return;
+      setCity(nextCity);
+      setRestaurantId("");
+      setRestaurants([]);
+      void fetch(`/api/restaurants?city=${encodeURIComponent(nextCity)}&open=true`, { cache: "no-store" })
+        .then((response) => response.json())
+        .then((data: { restaurants?: Restaurant[] }) => setRestaurants(data.restaurants ?? []))
+        .catch(() => setError("Could not load restaurants for the selected city. Please retry shortly."));
+    };
+    window.addEventListener("twiggy:city", sync);
+    return () => window.removeEventListener("twiggy:city", sync);
+  }, [city]);
 
   const menuRestaurantId = group?.group.restaurantId || restaurantId;
   useEffect(() => {
@@ -107,9 +126,13 @@ export default function GroupsPage() {
   }
 
   async function create() {
+    if (!restaurantId || !restaurants.some((restaurant) => restaurant.id === restaurantId && restaurant.is_open)) {
+      setError("Choose an open restaurant in the selected city before starting the group.");
+      return;
+    }
     setBusy(true); setError("");
     try {
-      const activeToken = token || await ensureSessionToken(localStorage.getItem("twiggy.city") ?? "Bengaluru");
+      const activeToken = token || await ensureSessionToken(city);
       setToken(activeToken);
       const data = await post("/api/groups", { restaurantId }, activeToken);
       if (!data.groupId || !data.invitationToken) throw new Error("The group was created but its invitation could not be prepared. Refresh your active groups.");
@@ -165,7 +188,7 @@ export default function GroupsPage() {
     <header className="groups-hero"><span className="eyebrow">BETTER TOGETHER</span><h1>Good food is <em>better shared.</em></h1><p>Start a shared order, invite friends and let everyone add their own picks.</p><div className="groups-hero-actions"><a className="button button-primary" href="#start-group">Start a group order <Icon name="arrow"/></a><a className="button button-quiet" href="#join-group">Join with an invite</a></div></header>
 
     <div className="groups-dashboard-grid">
-      <section className="group-start-card" id="start-group"><div className="group-card-icon">✳</div><span className="eyebrow">HOST A TABLE</span><h2>Start a group order</h2><p>Pick an open restaurant. You’ll become the host and get a private invitation link for your friends.</p><label>Restaurant<select value={restaurantId} onChange={(event) => setRestaurantId(event.target.value)} disabled={!restaurants.length}>{restaurants.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.cuisine} · ★ {item.rating.toFixed(1)}</option>)}</select></label><button className="button button-primary" type="button" onClick={() => void create()} disabled={busy || !restaurantId}>{busy ? "Starting…" : "Start group order"}<Icon name="arrow"/></button></section>
+      <section className="group-start-card" id="start-group"><div className="group-card-icon">✳</div><span className="eyebrow">HOST A TABLE</span><h2>Start a group order</h2><p>Choose an open restaurant in {city}. You’ll become the host and get a private invitation link for your friends.</p><label>Restaurant<select value={restaurantId} onChange={(event) => setRestaurantId(event.target.value)} disabled={!restaurants.length}><option value="">Choose a restaurant</option>{restaurants.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.cuisine} · ★ {item.rating.toFixed(1)}</option>)}</select></label><button className="button button-primary" type="button" onClick={() => void create()} disabled={busy || !restaurantId || !restaurants.some((item) => item.id === restaurantId && item.is_open)}>{busy ? "Starting…" : "Start group order"}<Icon name="arrow"/></button></section>
       <section className="group-join-card" id="join-group"><div className="group-card-icon">↗</div><span className="eyebrow">JOIN YOUR PEOPLE</span><h2>Have an invite?</h2><p>Open the invitation link or paste its token here to join the shared restaurant order.</p><label>Invitation link or code<input value={invite} onChange={(event) => setInvite(event.target.value)} placeholder="Paste your group invitation" autoComplete="off" /></label><button className="button button-dark" type="button" onClick={() => void join()} disabled={busy || invitationToken(invite).length < 40}>{busy ? "Joining…" : "Join group"}<Icon name="arrow"/></button></section>
     </div>
 
@@ -180,8 +203,8 @@ export default function GroupsPage() {
       <div className="group-workspace-grid"><section className="group-members"><h3>People & contributions</h3>{group.members.map((member, index) => <article className="group-member" key={`${member.label}-${index}`}><span className="member-avatar">{(member.label ?? "G").slice(0, 1).toUpperCase()}</span><span><b>{member.isYou ? `${member.label ?? "You"} (you)` : member.label ?? "Guest"}</b><small>{member.role === "host" ? "Host" : "Participant"}</small></span><strong>₹{member.contribution}</strong></article>)}</section>
       <section className="group-basket"><div className="group-basket-head"><h3>Shared basket</h3><b>₹{group.total}</b></div>{group.items.length ? group.items.map((item) => <article className="group-basket-item" key={item.id}><div><b>{item.quantity} × {item.dish.name}</b><small>{item.ownerLabel ?? "Participant"} · ₹{item.unitPrice} each</small></div><strong>₹{item.quantity * item.unitPrice}</strong>{item.mine && group.group.status === "open" && <button type="button" aria-label={`Remove ${item.dish.name}`} onClick={() => void groupAction({ action: "change", itemId: item.id, quantity: 0 })} disabled={busy}>×</button>}</article>) : <p>No dishes yet. Add your first contribution below.</p>}
       {group.group.status === "open" && <div className="group-add-dish"><label>Your contribution<select value={dishId} onChange={(event) => setDishId(event.target.value)}>{menu.map((dish) => <option key={dish.id} value={dish.id}>{dish.name} · ₹{dish.price}</option>)}</select></label><button className="button button-primary" type="button" onClick={() => void groupAction({ action: "add", dishId, quantity: 1 })} disabled={busy || !dishId}>Add dish <Icon name="plus"/></button></div>}</section></div>
-      {group.myRole === "host" && group.group.status !== "ordered" && <div className="group-host-actions"><p>{group.group.status === "open" ? "When everyone has added their dishes, lock the group to review the combined order." : group.group.status === "locked" ? "The basket is locked. Review the combined order before confirming checkout." : "The group is complete."}</p>{group.group.status === "open" && <button className="button button-dark" onClick={() => void groupAction({ action: "lock", locked: true })} disabled={busy}>Lock contributions</button>}{group.group.status === "locked" && <><button className="button button-quiet" onClick={() => void groupAction({ action: "lock", locked: false })} disabled={busy}>Reopen group</button>{!preview && <button className="button button-primary" onClick={() => void checkout("preview")} disabled={busy}>Review combined order <Icon name="arrow"/></button>}</>}</div>}
-      {preview && <section className="group-preview"><span className="eyebrow">CHECKOUT PREVIEW</span><h3>Review the combined order · ₹{preview.total}</h3>{preview.items.map((item, index) => <p key={`${item.name}-${index}`}>{item.quantity} × {item.name}<b>₹{item.total}</b></p>)}<h4>Participant totals</h4>{preview.contributions.map((item, index) => <p key={`${item.participant}-${index}`}>{item.participant ?? "Participant"}<b>₹{item.total}</b></p>)}{preview.additionalApprovalRequired && <label className="group-approval"><input type="checkbox" checked={approve} onChange={(event) => setApprove(event.target.checked)}/> I explicitly approve the total above ₹2,000.</label>}<div className="group-preview-actions"><button className="button button-quiet" onClick={() => { setPreview(null); setApprove(false); }}>Back to group</button><button className="button button-primary" disabled={busy || (preview.additionalApprovalRequired && !approve)} onClick={() => void checkout("confirm")}>Confirm group order <Icon name="arrow"/></button></div></section>}
+      {group.myRole === "host" && group.group.status !== "ordered" && <div className="group-host-actions"><p>{group.group.status === "open" ? "When everyone has added their dishes, lock the group to review the combined order." : group.group.status === "locked" ? "The basket is locked. Review the combined order before confirming checkout." : "The group is complete."}</p>{group.group.status === "open" && <button type="button" className="button button-dark" onClick={() => void groupAction({ action: "lock", locked: true })} disabled={busy}>Lock contributions</button>}{group.group.status === "locked" && <><button type="button" className="button button-quiet" onClick={() => void groupAction({ action: "lock", locked: false })} disabled={busy}>Reopen group</button>{!preview && <button type="button" className="button button-primary" onClick={() => void checkout("preview")} disabled={busy}>Review combined order <Icon name="arrow"/></button>}</>}</div>}
+      {preview && <section className="group-preview"><span className="eyebrow">CHECKOUT PREVIEW</span><h3>Review the combined order · ₹{preview.total}</h3>{preview.items.map((item, index) => <p key={`${item.name}-${index}`}>{item.quantity} × {item.name}<b>₹{item.total}</b></p>)}<h4>Participant totals</h4>{preview.contributions.map((item, index) => <p key={`${item.participant}-${index}`}>{item.participant ?? "Participant"}<b>₹{item.total}</b></p>)}{preview.additionalApprovalRequired && <label className="group-approval"><input type="checkbox" checked={approve} onChange={(event) => setApprove(event.target.checked)}/> I explicitly approve the total above ₹2,000.</label>}<div className="group-preview-actions"><button type="button" className="button button-quiet" onClick={() => { setPreview(null); setApprove(false); }}>Back to group</button><button type="button" className="button button-primary" disabled={busy || (preview.additionalApprovalRequired && !approve)} onClick={() => void checkout("confirm")}>Confirm group order <Icon name="arrow"/></button></div></section>}
       <p className="group-refresh-note">Group updates refresh automatically every five seconds.</p>
     </section>}
   </main></>;

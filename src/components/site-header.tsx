@@ -33,7 +33,7 @@ export function SiteHeader() {
     <Link href="/" className="wordmark" aria-label="Twiggy home"><span className="brand-leaf">t</span>twiggy<span className="wordmark-period">.</span></Link>
     <nav className="desktop-nav" aria-label="Main navigation"><Link href="/genie" className="nav-genie-link"><span className="nav-spark">✳</span> Genie</Link><Link href="/restaurants">Explore</Link><Link href="/groups" className="nav-group-link">Group orders</Link><Link href="/weather">Weather</Link><Link href="/favorites">Saved</Link></nav>
     <div className="header-actions"><CitySelector city={city} onChange={changeCity} />
-      <Link href="/cart" className="header-icon-link" aria-label={`Cart, ${count} items`}><Icon name="bag" />{count > 0 && <span className="header-count">{count}</span>}</Link>
+      <Link href="/cart" className="header-icon-link" aria-label={`Cart, ${count} items`}><Icon name="bag" /><span className="header-cart-label">Cart</span><span className="header-count">{count}</span></Link>
       <Link href="/account" className="header-account">Account</Link>
       <Link href="/genie" className="header-cta">Start an order <Icon name="arrow" /></Link>
       <button className="mobile-menu" aria-label="Toggle navigation" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}><Icon name="menu" /></button>

@@ -1,0 +1,15 @@
+{
+  "license": "Unsplash License",
+  "reusePolicy": "Category-based reuse is intentional. Each catalog ID maps to a stable local photo selected from its food name and cuisine; repeated IDs can share a relevant photograph.",
+  "assets": {
+    "chaat": { "file": "/food/chaat.jpg", "source": "https://unsplash.com/photos/papdi-chaat-with-yogurt-and-pomegranate-vG4rWkykIyk" },
+    "sweets": { "file": "/food/sweets.jpg", "source": "https://unsplash.com/photos/assortment-of-colorful-indian-sweets-displayed-in-a-shop-3zgia9k593w" },
+    "biryani": { "file": "/food/biryani.jpg", "source": "https://unsplash.com/photos/a-tray-of-food-u8oFTbtcTQM" },
+    "dosa": { "file": "/food/dosa.jpg", "source": "https://unsplash.com/photos/a-delicious-dosa-is-served-with-sides-3qHDm3IQCUs" },
+    "chinese": { "file": "/food/noodles.jpg", "source": "https://unsplash.com/photos/a-plate-of-delicious-noodles-with-vegetables-and-chicken--q8D0-ELL3E" },
+    "seafood": { "file": "/food/seafood.jpg", "source": "https://unsplash.com/photos/a-platter-of-fish-tomatoes-cucumbers-avocado-wCoPF7jviGg" },
+    "healthy": { "file": "/food/salad.jpg", "source": "https://unsplash.com/photos/a-fresh-salad-in-a-bowl-on-a-wooden-table-J9CA-D8QzGs" },
+    "curry": { "file": "/food/curry.jpg", "source": "https://unsplash.com/photos/a-metal-bowl-filled-with-food-next-to-a-bowl-of-rice-vgTntT8PmIM" },
+    "street": { "file": "/food/street-food.jpg", "source": "https://unsplash.com/photos/street-food-vendor-preparing-snacks-with-various-ingredients-SqQcvvbaXcM" }
+  }
+}

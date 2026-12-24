@@ -1,48 +1,57 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import assert from "node:assert/strict";
+import { existsSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import restaurants from "../references/dataset/restaurants.json";
 import dishes from "../references/dataset/dishes.json";
+import manifest from "../src/lib/food-photo-manifest.json";
+import sources from "../src/lib/food-photo-sources.json";
+import { classifyDishPhoto, classifyRestaurantPhoto, photoForCategory } from "../src/lib/food-photo";
 
-type Manifest = { restaurants: Record<string, string>; dishes: Record<string, string> };
 const root = resolve(process.cwd());
-const manifestPath = join(root, "src/lib/food-photo-manifest.json");
-const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as Manifest;
 const errors: string[] = [];
-const restaurantPaths = Object.values(manifest.restaurants);
-const dishPaths = Object.values(manifest.dishes);
+const restaurantById = new Map(restaurants.map((restaurant) => [restaurant.id, restaurant]));
+const mappings = manifest as { restaurants: Record<string, string>; dishes: Record<string, string> };
+const sourceData = sources as { license: string; assets: Record<string, { file: string; source: string }> };
 
-function verifyMappings(kind: "restaurants" | "dishes", ids: string[], paths: string[]) {
-  const mapping = manifest[kind];
+function validate(kind: "restaurants" | "dishes", ids: string[]) {
+  const mapping = mappings[kind];
   for (const id of ids) {
     const asset = mapping[id];
-    if (!asset) { errors.push(`${kind}: missing photographic asset for ${id}`); continue; }
-    if (!asset.startsWith("/food/") || asset.includes("..")) { errors.push(`${kind}: unsafe/non-local asset for ${id}: ${asset}`); continue; }
+    if (!asset) { errors.push(`${kind}: missing photo mapping for ${id}`); continue; }
+    if (!asset.startsWith("/food/") || asset.includes("..")) { errors.push(`${kind}: unsafe or non-local photo path for ${id}`); continue; }
     const absolute = join(root, "public", asset.slice(1));
     if (!existsSync(absolute)) { errors.push(`${kind}: missing file ${asset} for ${id}`); continue; }
-    if (!/\.(jpe?g|webp|avif)$/i.test(absolute)) { errors.push(`${kind}: non-photographic file extension for ${id}: ${asset}`); continue; }
-    if (statSync(absolute).size < 12_000) errors.push(`${kind}: suspiciously small raster asset for ${id}: ${asset}`);
+    if (!/\.(jpe?g|webp|avif)$/i.test(absolute) || statSync(absolute).size < 12_000) errors.push(`${kind}: invalid or suspiciously small raster photo ${asset}`);
+    const category = kind === "restaurants"
+      ? classifyRestaurantPhoto(restaurants.find((restaurant) => restaurant.id === id)!)
+      : classifyDishPhoto(dishes.find((dish) => dish.id === id)!.name, restaurantById.get(dishes.find((dish) => dish.id === id)!.restaurant_id)?.cuisine);
+    if (asset !== photoForCategory(category)) errors.push(`${kind}: ${id} is mapped to ${asset}, expected the ${category} category photo`);
   }
-  for (const asset of new Set(paths)) {
-    const assigned = Object.entries(mapping).filter(([, path]) => path === asset).map(([id]) => id);
-    if (assigned.length > 1) errors.push(`${kind}: duplicate photo ${asset} assigned to ${assigned.join(", ")}`);
-  }
-  for (const id of Object.keys(mapping)) if (!ids.includes(id)) errors.push(`${kind}: unknown dataset ID ${id}`);
+  for (const id of Object.keys(mapping)) if (!ids.includes(id)) errors.push(`${kind}: unknown catalog ID ${id}`);
 }
 
-verifyMappings("restaurants", restaurants.map(({ id }) => id), restaurantPaths);
-verifyMappings("dishes", dishes.map(({ id }) => id), dishPaths);
-const summary = {
-  restaurantPhotos: Object.keys(manifest.restaurants).length,
-  restaurantRecords: restaurants.length,
-  dishPhotoMappings: Object.keys(manifest.dishes).length,
-  dishRecords: dishes.length,
-  uniqueRestaurantFiles: new Set(restaurantPaths).size,
-  uniqueDishFiles: new Set(dishPaths).size,
+validate("restaurants", restaurants.map(({ id }) => id));
+validate("dishes", dishes.map(({ id }) => id));
+for (const [category, asset] of Object.entries(sourceData.assets)) {
+  if (!asset.source.startsWith("https://unsplash.com/photos/")) errors.push(`${category}: missing source page`);
+  if (!existsSync(join(root, "public", asset.file.slice(1)))) errors.push(`${category}: credited file is missing`);
+}
+assert.equal(sourceData.license, "Unsplash License");
+
+const usedFiles = new Set([...Object.values(mappings.restaurants), ...Object.values(mappings.dishes)]);
+console.log(JSON.stringify({
+  restaurantMappings: Object.keys(mappings.restaurants).length,
+  restaurants: restaurants.length,
+  dishMappings: Object.keys(mappings.dishes).length,
+  dishes: dishes.length,
+  localPhotoFiles: usedFiles.size,
+  categoryPhotos: Object.keys(sourceData.assets).length,
+  license: sourceData.license,
+  duplicateAssignmentsAllowed: true,
   errors: errors.length,
-};
-console.log(JSON.stringify(summary, null, 2));
+}, null, 2));
 if (errors.length) {
-  console.error(errors.slice(0, 20).join("\n"));
-  if (errors.length > 20) console.error(`...and ${errors.length - 20} more photo coverage errors`);
+  console.error(errors.slice(0, 30).join("\n"));
+  if (errors.length > 30) console.error(`...and ${errors.length - 30} more photo validation errors`);
   process.exitCode = 1;
 }

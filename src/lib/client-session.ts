@@ -18,12 +18,12 @@ export async function ensureSessionToken(city = "Bengaluru") {
 
 async function createSessionToken(city: string) {
   // Prefer a bearer token tied to an authenticated Better Auth session.
-  const accountToken = await fetch("/api/auth/tokens", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ label: "Twiggy web app" }) }).catch(() => null);
+  const accountToken = await fetch("/api/auth/tokens", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ label: "Twiggy web app" }), signal: AbortSignal.timeout(8000) }).catch(() => null);
   if (accountToken?.ok) {
     const data = await accountToken.json() as { token?: string };
     if (data.token) { localStorage.setItem(TOKEN_KEY, data.token); return data.token; }
   }
-  const response = await fetch("/api/eval/token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ city, diet: "veg", allergens: [] }) });
+  const response = await fetch("/api/eval/token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ city, diet: "veg", allergens: [] }), signal: AbortSignal.timeout(8000) });
   const data = await response.json() as { token?: string; error?: string };
   if (!response.ok || !data.token) throw new Error(data.error ?? "Could not start your Twiggy session.");
   localStorage.setItem(TOKEN_KEY, data.token); return data.token;

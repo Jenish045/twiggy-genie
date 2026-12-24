@@ -28,7 +28,7 @@ export function RestaurantCard({ restaurant }: { restaurant: CardRestaurant; ind
   return <article className="restaurant-card">
     <Link href={`/restaurants/${restaurant.id}`} className="restaurant-card-link" aria-label={`View ${restaurant.name}`}>
       <div className="restaurant-image">
-        <Image src={restaurantImage(restaurant)} alt={`Illustrated food for ${restaurant.name}`} fill unoptimized sizes="(max-width: 760px) 100vw, (max-width: 1100px) 50vw, 33vw" />
+        <Image src={restaurantImage(restaurant)} alt={`${restaurant.cuisine} food served by ${restaurant.name}`} fill sizes="(max-width: 760px) 100vw, (max-width: 1100px) 50vw, 33vw" />
         <span className="photo-tag">{restaurant.cuisine}</span>
       </div>
       <div className="restaurant-info"><div className="restaurant-title-row"><h3>{displayRestaurantName(restaurant.name)}</h3><span className="rating">★ {restaurant.rating.toFixed(1)}</span></div>

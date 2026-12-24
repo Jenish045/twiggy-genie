@@ -5,8 +5,7 @@ import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
 import { Icon } from "@/components/icon";
 import { SiteHeader } from "@/components/site-header";
-import { displayRestaurantName, restaurantImage, type Restaurant } from "@/lib/restaurant-catalog";
-import { dishIllustration } from "@/lib/food-illustration";
+import { displayRestaurantName, restaurantImage, dishImage, type Restaurant } from "@/lib/restaurant-catalog";
 import { ensureSessionToken, notifyCartChanged } from "@/lib/client-session";
 
 type Dish = { id: string; name: string; vegType: "veg" | "egg" | "nonveg"; jainFriendly: boolean; spiceLevel: number; allergens: string[]; price: number; prepMinutes: number; rating: number };
@@ -96,7 +95,7 @@ export function RestaurantDetail({ restaurantId }: { restaurantId: string }) {
   return <><SiteHeader /><main className="wrap restaurant-detail-page">
     {error && !menu ? <section className="explore-state error-state" role="alert">{error}</section> : !menu ? <div className="explore-state"><span className="tool-spinner" /> Loading the full menu…</div> : <>
       <div className="restaurant-detail-hero">
-        <div className="restaurant-detail-photo"><Image src={restaurantImage(menu.restaurant)} alt={`Illustrated food selection for ${menu.restaurant.name}`} fill unoptimized sizes="(max-width: 760px) 100vw, 50vw" /><span className="restaurant-hero-label">A LOCAL KITCHEN IN {menu.restaurant.city.toUpperCase()}</span></div>
+        <div className="restaurant-detail-photo"><Image src={restaurantImage(menu.restaurant)} alt={`${menu.restaurant.cuisine} food served by ${menu.restaurant.name}`} fill sizes="(max-width: 760px) 100vw, 50vw" /><span className="restaurant-hero-label">A LOCAL KITCHEN IN {menu.restaurant.city.toUpperCase()}</span></div>
         <div className="restaurant-detail-copy">
           <Link href="/restaurants" className="text-link">← All restaurants</Link>
           <span className="eyebrow">{menu.restaurant.city} · {menu.restaurant.cuisine}</span>
@@ -111,7 +110,7 @@ export function RestaurantDetail({ restaurantId }: { restaurantId: string }) {
       {notice && <p className="inline-notice" role="status">{notice} <Link href="/cart">View basket →</Link></p>}
       {error && <p className="inline-error" role="alert">{error}</p>}
       <div className="dish-grid">{menu.dishes.map((dish) => <article className="dish-card" key={dish.id}>
-        <div className="dish-card-photo"><Image src={dishIllustration(dish.id, dish.name, dish.vegType)} alt={`Illustration of ${dish.name}`} fill unoptimized sizes="(max-width: 760px) 100vw, (max-width: 1050px) 50vw, 33vw" /><span className={`diet-badge ${dish.vegType}`}><i />{dish.vegType === "nonveg" ? "Non-veg" : dish.vegType === "egg" ? "Contains egg" : "Vegetarian"}</span><span className="dish-price">₹{dish.price}</span></div>
+        <div className="dish-card-photo"><Image src={dishImage({ id: dish.id, name: dish.name, restaurantId: menu.restaurant.id, restaurantCuisine: menu.restaurant.cuisine })} alt={`${dish.name}, from ${menu.restaurant.cuisine} cuisine`} fill sizes="(max-width: 760px) 100vw, (max-width: 1050px) 50vw, 33vw" /><span className={`diet-badge ${dish.vegType}`}><i />{dish.vegType === "nonveg" ? "Non-veg" : dish.vegType === "egg" ? "Contains egg" : "Vegetarian"}</span><span className="dish-price">₹{dish.price}</span></div>
         <div className="dish-card-content"><div className="dish-card-heading"><h3>{dish.name}</h3><span>★ {dish.rating.toFixed(1)}</span></div><div className="dish-meta-line"><span>{dish.prepMinutes} min prep</span><span>Spice {dish.spiceLevel}/5</span></div>
           <div className="dish-tags">{dish.jainFriendly && <span className="jain-tag">Jain friendly</span>}{dish.allergens.length > 0 && <span className="allergen-tag">Contains {dish.allergens.join(", ")}</span>}{dish.allergens.length === 0 && <span>No listed allergens</span>}</div>
           <div className="dish-card-actions"><label className="dish-quantity">Qty<select aria-label={`Quantity for ${dish.name}`} value={quantities[dish.id] ?? 1} onChange={(event) => setQuantities((current) => ({ ...current, [dish.id]: Number(event.target.value) }))}>{[1, 2, 3, 4, 5].map((amount) => <option key={amount} value={amount}>{amount}</option>)}</select></label><button className="button button-primary dish-add" type="button" disabled={!menu.restaurant.is_open || busyDish === dish.id} onClick={() => void add(dish)}>{busyDish === dish.id ? "Adding…" : menu.restaurant.is_open ? "Add to basket" : "Unavailable"}<Icon name="plus" /></button></div>

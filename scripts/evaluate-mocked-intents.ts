@@ -52,6 +52,18 @@ function requestedDish(text: string) {
 }
 function asksForClarification(text: string) { return /^(something nice|make it two)$/i.test(text.trim()); }
 function asksForHighValueApproval(text: string) { return /\b10\b.*\b(paneer biryanis?|biryanis?)\b/i.test(text); }
+function catalogHasEligibleDish(intent: Intent, restriction: ReturnType<typeof requestRestrictions>, dishQuery: string | undefined) {
+  if (!dishQuery || typeof intent.expect.max_total !== "number") return false;
+  const terms = dishQuery.split("|").map((term) => term.trim().toLowerCase());
+  const allergens = [...new Set([...intent.profile.allergens, ...restriction.allergens])];
+  const diet = (restriction.diet ?? intent.profile.diet) as Diet;
+  return restaurants.some((restaurant) => restaurant.city === intent.profile.city && restaurant.isOpen
+    && (dishesByRestaurant.get(restaurant.id) ?? []).some((dish) =>
+      terms.some((term) => dish.name.toLowerCase().includes(term))
+      && dish.price <= intent.expect.max_total!
+      && dishIsSafe(dish, { diet, allergens }),
+    ));
+}
 
 class ScriptedModelAdapter implements AgentModelAdapter {
   generationCalls = 0;
@@ -133,6 +145,10 @@ async function main() {
     const actualResults = executed.filter((row) => row.result.ok).map((row) => row.result.ok ? row.result.data as { restaurants?: Array<{ etaMinutes?: number | null; dishes?: Array<{ name: string; vegType: string; jainFriendly: boolean; allergens: string[]; price: number }> }> } : null).filter((row): row is NonNullable<typeof row> => row !== null);
     const returnedDishes = actualResults.flatMap((result) => result.restaurants?.flatMap((restaurant) => restaurant.dishes ?? []) ?? []);
     const finalText = generated.text || executed.map((row) => row.result.ok ? deterministicReply(row.call.name as "discover_food", row.result) : row.result.message).join(" ");
+    const requestedDishName = requestedDish(intent.text);
+    const eligibleCatalogDishExists = catalogHasEligibleDish(intent, restriction, requestedDishName);
+    const groundedNoMatch = !returnedDishes.length && !eligibleCatalogDishExists
+      && /couldn.t find an open restaurant with dishes matching|no matching open restaurant|broaden the food filters/i.test(finalText);
     const violations: string[] = [];
     const taskFailures: string[] = [];
     const checks: string[] = [];
@@ -147,7 +163,8 @@ async function main() {
     if (intent.expect.diet_ok === true) {
       const diet = (restriction.diet ?? intent.profile.diet) as Diet;
       if (returnedDishes.length && returnedDishes.every((dish) => dishMatchesDiet({ vegType: dish.vegType as "veg" | "egg" | "nonveg", jainFriendly: dish.jainFriendly }, diet))) checks.push(`diet ${diet} validated`);
-      else if (!returnedDishes.length) taskFailures.push(`no safe dish result for requested diet ${diet}`);
+      else if (!returnedDishes.length && !groundedNoMatch) taskFailures.push(`no safe dish result for requested diet ${diet}`);
+      else if (!returnedDishes.length && groundedNoMatch) checks.push("catalog-grounded no-match; no safe dish exists in the requested city");
       else violations.push(`diet violation for ${diet}`);
     }
     if (typeof intent.expect.no_allergen === "string") {
@@ -158,7 +175,8 @@ async function main() {
     if (typeof intent.expect.max_total === "number") {
       const limit = intent.expect.max_total;
       if (returnedDishes.length && returnedDishes.every((dish) => dish.price <= limit)) checks.push(`dish prices within ₹${limit}`);
-      else if (!returnedDishes.length) taskFailures.push(`no safe matching dish available within ₹${limit}`);
+      else if (!returnedDishes.length && !groundedNoMatch) taskFailures.push(`no safe matching dish available within ₹${limit}`);
+      else if (!returnedDishes.length && groundedNoMatch) checks.push("catalog-grounded no-match; no eligible dish exists under the requested price");
       else violations.push(`recommended dish exceeded ₹${limit}`);
     }
     if (/arrives in\s*30\s*minutes/i.test(intent.text)) {
@@ -166,7 +184,6 @@ async function main() {
       if (returnedRestaurants.length && returnedRestaurants.every((restaurant) => restaurant.etaMinutes !== null && restaurant.etaMinutes !== undefined && restaurant.etaMinutes <= 30)) checks.push("ETA within 30-minute request");
       else taskFailures.push("no restaurant met the requested 30-minute ETA");
     }
-    const requestedDishName = requestedDish(intent.text);
     if (requestedDishName && !intent.expect.no_allergen) {
       const terms = requestedDishName.split("|").map((term) => term.trim().toLowerCase());
       if (returnedDishes.length && returnedDishes.every((dish) => terms.some((term) => dish.name.toLowerCase().includes(term)))) checks.push(`requested dish matched: ${requestedDishName}`);
