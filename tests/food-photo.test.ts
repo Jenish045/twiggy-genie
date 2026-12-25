@@ -4,10 +4,21 @@ import { allDishes, allRestaurants } from "../src/lib/catalog";
 import { dishImage, restaurantImage } from "../src/lib/restaurant-catalog";
 
 test("restaurant photography follows named food specialities", () => {
-  assert.equal(restaurantImage({ id: "example-chaat", name: "Chaat Bhandar", cuisine: "South Indian" }), "/food/chaat.jpg");
-  assert.equal(restaurantImage({ id: "example-biryani", name: "Biryani House", cuisine: "North Indian" }), "/food/biryani.jpg");
-  assert.equal(restaurantImage({ id: "example-dosa", name: "Dosa Express", cuisine: "Desserts" }), "/food/dosa.jpg");
-  assert.equal(restaurantImage({ id: "example-sweets", name: "Sweet Corner", cuisine: "Chinese" }), "/food/sweets.jpg");
+  assert.equal(restaurantImage({ id: "example-chaat", name: "Chaat Bhandar", cuisine: "South Indian" }), "/food/dosa.jpg");
+  assert.equal(restaurantImage({ id: "example-biryani", name: "Biryani House", cuisine: "North Indian" }), "/food/curry.jpg");
+  assert.equal(restaurantImage({ id: "example-dosa", name: "Dosa Express", cuisine: "Desserts" }), "/food/sweets.jpg");
+  assert.equal(restaurantImage({ id: "example-sweets", name: "Sweet Corner", cuisine: "Chinese" }), "/food/noodles.jpg");
+});
+
+test("source cuisine wins when restaurant names conflict with their classification", () => {
+  const dessert = allRestaurants.find((restaurant) => restaurant.id === "R031");
+  const chinese = allRestaurants.find((restaurant) => restaurant.name === "Sweet Junction 91");
+  assert.ok(dessert);
+  assert.ok(chinese);
+  assert.equal(dessert.cuisine, "Desserts");
+  assert.equal(restaurantImage(dessert), "/food/sweets.jpg");
+  assert.equal(chinese.cuisine, "Chinese");
+  assert.equal(restaurantImage(chinese), "/food/noodles.jpg");
 });
 
 test("dish photography follows the dish name before a generic restaurant cuisine", () => {

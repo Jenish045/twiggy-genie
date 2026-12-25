@@ -1,4 +1,9 @@
 export type WeatherFacts = { temperature: number; precipitation: number; rain: number; code: number };
+export function effectiveWeatherBudget(saved?: number | null, requested?: number) {
+  if (saved == null) return requested;
+  if (requested === undefined) return saved;
+  return Math.min(saved, requested);
+}
 export function recommendScore(name: string, weather: WeatherFacts) {
   const n = name.toLowerCase(); const rain = weather.rain > 0 || weather.precipitation > 0 || [51, 53, 55, 61, 63, 65, 80, 81, 82, 95].includes(weather.code);
   if (rain && /soup|rasam|dal|khichdi|stew|curry|tea|coffee|broth/.test(n)) return { score: 5, reason: "Rainy weather; this menu item name identifies a warm comfort dish." };

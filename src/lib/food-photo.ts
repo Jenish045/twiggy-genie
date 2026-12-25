@@ -46,9 +46,8 @@ function categoryFromText(name: string, cuisine = ""): FoodPhotoCategory {
 }
 
 export function classifyRestaurantPhoto(restaurant: { name: string; cuisine: string }): FoodPhotoCategory {
-  // A named speciality takes precedence over generic catalog cuisine labels.
-  const nameCategory = categoryFromText(restaurant.name);
-  if (nameCategory !== "curry") return nameCategory;
+  // The source cuisine is authoritative. Outlet names are marketing text and can
+  // conflict with the supplied restaurant classification.
   switch (restaurant.cuisine.toLowerCase()) {
     case "desserts": return "sweets";
     case "biryani": return "biryani";
@@ -58,7 +57,7 @@ export function classifyRestaurantPhoto(restaurant: { name: string; cuisine: str
     case "healthy": return "healthy";
     case "street food": return "street";
     case "north indian": return "curry";
-    default: return nameCategory;
+    default: return categoryFromText(restaurant.name);
   }
 }
 

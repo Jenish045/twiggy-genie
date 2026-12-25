@@ -6,6 +6,7 @@ import { cartItems, carts, dishes, groupInvitations, groupItems, groupMembers, g
 import { dishIsSafe, dishMatchesDiet, type Diet } from "@/lib/dietary";
 import { getUserProfile } from "@/server/commerce/service";
 import { getOrder, placeOrder, previewOrder } from "@/server/commerce/service";
+import { isGroupExpired } from "@/lib/group-expiry";
 
 const tokenHash = (token: string) => createHash("sha256").update(token).digest("hex");
 const newInvite = () => randomBytes(32).toString("base64url");
@@ -15,6 +16,7 @@ export async function createGroup(hostUserId: string, restaurantId: string) {
   const [restaurant] = await db.select().from(restaurants).where(eq(restaurants.id, restaurantId)).limit(1);
   if (!restaurant || !restaurant.isOpen) throw new Error("Choose an open restaurant");
   const profile = await getUserProfile(hostUserId);
+  if (profile.city !== restaurant.city) throw new Error(`Choose a restaurant in your delivery city (${profile.city})`);
   const [group] = await db.insert(groupOrders).values({ hostUserId, restaurantId }).returning();
   await db.insert(groupMembers).values({ groupId: group.id, userId: hostUserId, role: "host", diet: profile.diet, allergens: profile.allergens });
   const raw = newInvite();
@@ -39,9 +41,22 @@ async function requireMembership(userId: string, groupId: string) {
   return { group: group.group_orders, member: group.group_members };
 }
 
+async function groupExpiry(groupId: string) {
+  const [invitation] = await getDatabase().select({ expiresAt: groupInvitations.expiresAt }).from(groupInvitations).where(eq(groupInvitations.groupId, groupId)).orderBy(desc(groupInvitations.expiresAt)).limit(1);
+  return invitation?.expiresAt ?? null;
+}
+
+async function requireGroupNotExpired(group: typeof groupOrders.$inferSelect) {
+  const expiresAt = await groupExpiry(group.id);
+  if (isGroupExpired(group.status, expiresAt)) throw new Error("This group has expired and is read-only");
+  return expiresAt;
+}
+
 export async function getGroup(userId: string, groupId: string) {
   const { group, member } = await requireMembership(userId, groupId);
   const db = getDatabase();
+  const expiresAt = await groupExpiry(groupId);
+  const expired = isGroupExpired(group.status, expiresAt);
   const members = await db.select({ userId: groupMembers.userId, role: groupMembers.role, joinedAt: groupMembers.joinedAt }).from(groupMembers).where(eq(groupMembers.groupId, groupId));
   const items = await db.select({ item: groupItems, dish: dishes }).from(groupItems).innerJoin(dishes, eq(groupItems.dishId, dishes.id)).where(eq(groupItems.groupId, groupId));
   const totals = new Map<string, number>();
@@ -50,12 +65,13 @@ export async function getGroup(userId: string, groupId: string) {
   const labels = new Map(members.map((m, index) => [m.userId, m.userId === userId ? "You" : `Participant ${index + 1}`]));
   let order: { id: string; status: string; total: number; etaMinutes: number; statuses: Array<{ status: string; createdAt: Date }> } | null = null;
   if (member.role === "host" && group.orderId) { const placed = await getOrder(userId, group.orderId); order = { id: placed.id, status: placed.status, total: placed.total, etaMinutes: placed.etaMinutes, statuses: placed.statuses.map(({ status, createdAt }) => ({ status, createdAt })) }; }
-  return { group: { id: group.id, status: group.status, restaurantId: group.restaurantId, createdAt: group.createdAt }, restaurant: restaurant ? { id: restaurant.id, name: restaurant.name } : null, members: members.map((m) => ({ label: labels.get(m.userId), role: m.role, joinedAt: m.joinedAt, contribution: totals.get(m.userId) ?? 0, isYou: m.userId === userId })), items: items.map(({ item, dish }) => ({ id: item.id, dishId: dish.id, dish, quantity: item.quantity, unitPrice: item.unitPrice, mine: item.addedBy === userId, ownerLabel: labels.get(item.addedBy) })), myRole: member.role, total: items.reduce((n, row) => n + row.item.unitPrice * row.item.quantity, 0), order };
+  return { group: { id: group.id, status: group.status, effectiveStatus: expired ? "expired" : group.status, expiresAt, restaurantId: group.restaurantId, createdAt: group.createdAt, updatedAt: group.updatedAt }, restaurant: restaurant ? { id: restaurant.id, name: restaurant.name, city: restaurant.city } : null, members: members.map((m) => ({ label: labels.get(m.userId), role: m.role, joinedAt: m.joinedAt, contribution: totals.get(m.userId) ?? 0, isYou: m.userId === userId })), items: items.map(({ item, dish }) => ({ id: item.id, dishId: dish.id, dish, quantity: item.quantity, unitPrice: item.unitPrice, mine: item.addedBy === userId, ownerLabel: labels.get(item.addedBy) })), myRole: member.role, total: items.reduce((n, row) => n + row.item.unitPrice * row.item.quantity, 0), order };
 }
 
 export async function addGroupItem(userId: string, groupId: string, dishId: string, quantity: number, explicit?: { diet?: Diet; allergens?: string[]; maxBudget?: number }) {
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > 99) throw new Error("Quantity must be between 1 and 99");
   const { group, member } = await requireMembership(userId, groupId);
+  await requireGroupNotExpired(group);
   if (group.status !== "open") throw new Error("Group is not accepting cart changes");
   const [dish] = await getDatabase().select().from(dishes).where(and(eq(dishes.id, dishId), eq(dishes.restaurantId, group.restaurantId))).limit(1);
   if (!dish) throw new Error("Dish does not belong to this group's restaurant");
@@ -81,6 +97,7 @@ export async function addGroupItem(userId: string, groupId: string, dishId: stri
 
 export async function changeGroupItem(userId: string, groupId: string, itemId: string, quantity: number) {
   const { group } = await requireMembership(userId, groupId);
+  await requireGroupNotExpired(group);
   if (group.status !== "open") throw new Error("Group is not accepting cart changes");
   if (!Number.isInteger(quantity) || quantity < 0 || quantity > 99) throw new Error("Quantity must be between 0 and 99");
   const db = getDatabase();
@@ -92,6 +109,7 @@ export async function changeGroupItem(userId: string, groupId: string, itemId: s
 
 export async function setGroupLocked(userId: string, groupId: string, locked: boolean) {
   const { group } = await requireMembership(userId, groupId);
+  await requireGroupNotExpired(group);
   if (group.hostUserId !== userId) throw new Error("Only the host can lock this group");
   if (!(["open", "locked"] as string[]).includes(group.status)) throw new Error("Group can no longer be changed");
   await getDatabase().update(groupOrders).set({ status: locked ? "locked" : "open", updatedAt: new Date() }).where(eq(groupOrders.id, groupId));
@@ -107,11 +125,25 @@ export async function revokeGroupInvitation(userId: string, groupId: string) {
 
 export async function listGroups(userId: string) {
   const rows = await getDatabase().select({ group: groupOrders }).from(groupMembers).innerJoin(groupOrders, eq(groupOrders.id, groupMembers.groupId)).where(eq(groupMembers.userId, userId)).orderBy(desc(groupOrders.createdAt));
-  return rows.map(({ group }) => ({ id: group.id, status: group.status, restaurantId: group.restaurantId, createdAt: group.createdAt, hostedByYou: group.hostUserId === userId }));
+  const unique = new Map(rows.map(({ group }) => [group.id, group]));
+  return Promise.all([...unique.values()].map(async (group) => { const expiresAt = await groupExpiry(group.id); const expired = isGroupExpired(group.status, expiresAt); return { id: group.id, status: expired ? "expired" : group.status, storedStatus: group.status, expiresAt, restaurantId: group.restaurantId, createdAt: group.createdAt, hostedByYou: group.hostUserId === userId }; }));
+}
+
+export async function discardGroup(userId: string, groupId: string) {
+  const { group } = await requireMembership(userId, groupId);
+  await requireGroupNotExpired(group);
+  if (group.hostUserId !== userId) throw new Error("Only the host can discard this group");
+  if (group.status !== "open" || group.orderId) throw new Error("Only an open group without an order can be discarded");
+  const db = getDatabase();
+  const [updated] = await db.update(groupOrders).set({ status: "cancelled", updatedAt: new Date() }).where(and(eq(groupOrders.id, groupId), eq(groupOrders.hostUserId, userId), eq(groupOrders.status, "open"), isNull(groupOrders.orderId))).returning({ id: groupOrders.id });
+  if (!updated) throw new Error("Group can no longer be discarded");
+  await db.update(groupInvitations).set({ revokedAt: new Date() }).where(and(eq(groupInvitations.groupId, groupId), isNull(groupInvitations.revokedAt)));
+  return getGroup(userId, groupId);
 }
 
 export async function previewGroupCheckout(userId: string, groupId: string) {
   const { group, member } = await requireMembership(userId, groupId);
+  await requireGroupNotExpired(group);
   if (group.hostUserId !== userId || member.role !== "host") throw new Error("Only the host can prepare group checkout");
   if (group.status !== "locked") throw new Error("Lock the group before checkout");
   const db = getDatabase();
@@ -152,6 +184,7 @@ export async function previewGroupCheckout(userId: string, groupId: string) {
 
 export async function confirmGroupCheckout(userId: string, groupId: string, confirmationId: string, approveOver2000: boolean) {
   const { group, member } = await requireMembership(userId, groupId);
+  await requireGroupNotExpired(group);
   if (group.hostUserId !== userId || member.role !== "host" || group.status !== "locked" || group.orderId) throw new Error("Group is not available for checkout");
   const db = getDatabase();
   const rows = await db.select({ item: groupItems, dish: dishes, member: groupMembers }).from(groupItems).innerJoin(dishes, eq(groupItems.dishId, dishes.id)).innerJoin(groupMembers, and(eq(groupMembers.groupId, groupItems.groupId), eq(groupMembers.userId, groupItems.addedBy))).where(eq(groupItems.groupId, groupId));

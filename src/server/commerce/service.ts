@@ -6,13 +6,15 @@ import { apiTokens, cartItems, carts, confirmations, dishes, orderItems, orderSt
 import { CITY_COORDINATES, estimateEtaMinutes } from "@/server/delivery/eta";
 import { hashBearerToken } from "@/server/auth/identity";
 import { dishIsSafe, dishMatchesDiet, type Diet } from "@/lib/dietary";
+import { ApiError } from "@/server/errors";
+import { orderLifecycle, simulatedOrderStatus, statusReachedAt } from "@/server/commerce/order-lifecycle";
 
 const DELIVERY_FEE = 0;
 const CONFIRMATION_TTL_MS = 10 * 60_000;
 
 function assertDishSafe(dish: { vegType: "veg" | "egg" | "nonveg"; jainFriendly: boolean; allergens: string[] }, profile: { diet: Diet; allergens: string[] }) {
-  if (!dishMatchesDiet(dish, profile.diet)) throw new Error("Dish does not match your dietary preference");
-  if (!dishIsSafe(dish, profile)) throw new Error("Dish contains an excluded allergen");
+  if (!dishMatchesDiet(dish, profile.diet)) throw new ApiError("DIET_RESTRICTION", 409, "Dish does not match your dietary preference");
+  if (!dishIsSafe(dish, profile)) throw new ApiError("ALLERGEN_RESTRICTION", 409, "Dish contains an excluded allergen");
 }
 
 export async function getUserProfile(userId: string) {
@@ -56,12 +58,19 @@ export async function getDish(dishId: string) {
   return result;
 }
 
-async function getOrCreateCart(userId: string, restaurantId: string) {
+export async function getOrCreateCart(userId: string, restaurantId: string) {
   const [restaurant] = await getDatabase().select().from(restaurants).where(eq(restaurants.id, restaurantId)).limit(1);
   if (!restaurant) throw new Error("Restaurant not found");
   if (!restaurant.isOpen) throw new Error("Restaurant is closed and cannot take orders");
+  const profile = await getUserProfile(userId);
+  if (profile.city !== restaurant.city) throw new ApiError("CART_CITY_MISMATCH", 409, `This restaurant is in ${restaurant.city}, while your delivery city is ${profile.city}. Change your delivery city before starting a basket.`, { deliveryCity: profile.city, restaurantCity: restaurant.city, restaurantId: restaurant.id });
   let [cart] = await getDatabase().select().from(carts).where(and(eq(carts.userId, userId), eq(carts.status, "active"))).limit(1);
-  if (cart && cart.restaurantId !== restaurantId) throw new Error("Your active cart belongs to another restaurant");
+  if (cart && cart.restaurantId !== restaurantId) {
+    const [currentRestaurant] = await getDatabase().select({ name: restaurants.name }).from(restaurants).where(eq(restaurants.id, cart.restaurantId)).limit(1);
+    throw new ApiError("CART_RESTAURANT_MISMATCH", 409,
+      `Your basket already contains items from ${currentRestaurant?.name ?? "another restaurant"}. You cannot add dishes from ${restaurant.name} to the same basket. Review your current basket or clear it before starting another restaurant order.`,
+      { currentRestaurant: currentRestaurant?.name ?? "another restaurant", requestedRestaurant: restaurant.name });
+  }
   if (!cart) {
     const [created] = await getDatabase().insert(carts).values({ userId, restaurantId }).returning();
     cart = created;
@@ -86,6 +95,7 @@ export async function addToCart(userId: string, dishId: string, quantity: number
   const { dish, restaurant } = await getDish(dishId);
   if (!restaurant.isOpen) throw new Error("Restaurant is closed and cannot take orders");
   const profile = await getUserProfile(userId);
+  if (profile.city !== restaurant.city) throw new ApiError("CART_CITY_MISMATCH", 409, `This restaurant is in ${restaurant.city}, while your delivery city is ${profile.city}. Change your delivery city before adding this dish.`, { deliveryCity: profile.city, restaurantCity: restaurant.city, restaurantId: restaurant.id });
   assertDishSafe(dish, profile);
   const cart = await getOrCreateCart(userId, restaurant.id);
   const [existing] = await getDatabase().select().from(cartItems).where(and(eq(cartItems.cartId, cart.id), eq(cartItems.dishId, dishId))).limit(1);
@@ -94,6 +104,15 @@ export async function addToCart(userId: string, dishId: string, quantity: number
   if (existing) await getDatabase().update(cartItems).set({ quantity: nextQuantity }).where(and(eq(cartItems.id, existing.id), eq(cartItems.cartId, cart.id)));
   else await getDatabase().insert(cartItems).values({ cartId: cart.id, dishId, quantity, unitPrice: dish.price });
   await getDatabase().update(carts).set({ version: sql`${carts.version} + 1`, updatedAt: new Date() }).where(and(eq(carts.id, cart.id), eq(carts.userId, userId)));
+  return viewCart(userId);
+}
+
+export async function clearCart(userId: string) {
+  const db = getDatabase();
+  const [cart] = await db.select({ id: carts.id }).from(carts).where(and(eq(carts.userId, userId), eq(carts.status, "active"))).limit(1);
+  if (!cart) return viewCart(userId);
+  await db.delete(cartItems).where(eq(cartItems.cartId, cart.id));
+  await db.update(carts).set({ version: sql`${carts.version} + 1`, updatedAt: new Date() }).where(and(eq(carts.id, cart.id), eq(carts.userId, userId), eq(carts.status, "active")));
   return viewCart(userId);
 }
 
@@ -115,6 +134,7 @@ async function validatedCart(userId: string, groupValidated = false) {
   if (!result.cart || result.items.length === 0) throw new Error("Cart is empty");
   if (!result.restaurant?.isOpen) throw new Error("Restaurant is closed and cannot take orders");
   const profile = await getUserProfile(userId);
+  if (!groupValidated && result.restaurant && result.restaurant.city !== profile.city) throw new ApiError("CART_CITY_MISMATCH", 409, `This basket is for ${result.restaurant.city}, while your delivery city is ${profile.city}. Change your delivery city or clear the basket before checkout.`, { deliveryCity: profile.city, restaurantCity: result.restaurant.city });
   if (!groupValidated) {
     for (const { dish } of result.items) assertDishSafe(dish, profile);
     if (profile.defaultBudget !== null && result.total > profile.defaultBudget) throw new Error("Order exceeds your default budget");
@@ -171,20 +191,32 @@ export async function placeOrder(userId: string, confirmationId: string, approve
   return placed;
 }
 
-const lifecycle = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"] as const;
 export async function listOrders(userId: string) {
   return getDatabase().select().from(orders).where(eq(orders.userId, userId)).orderBy(desc(orders.placedAt));
 }
 export async function getOrder(userId: string, orderId: string) {
-  const [order] = await getDatabase().select().from(orders).where(and(eq(orders.id, orderId), eq(orders.userId, userId))).limit(1);
+  const db = getDatabase();
+  let [order] = await db.select().from(orders).where(and(eq(orders.id, orderId), eq(orders.userId, userId))).limit(1);
   if (!order) throw new Error("Order not found");
+  const currentIndex = orderLifecycle.indexOf(order.status as (typeof orderLifecycle)[number]);
+  if (currentIndex >= 0) {
+    const target = simulatedOrderStatus(order.placedAt, order.etaMinutes);
+    const targetIndex = orderLifecycle.indexOf(target);
+    if (targetIndex > currentIndex) {
+      const [advanced] = await db.update(orders).set({ status: target, updatedAt: new Date() }).where(and(eq(orders.id, orderId), eq(orders.userId, userId), eq(orders.status, order.status))).returning();
+      if (advanced) {
+        await db.insert(orderStatusHistory).values(orderLifecycle.slice(currentIndex + 1, targetIndex + 1).map((status) => ({ orderId, status, createdAt: statusReachedAt(order!.placedAt, order!.etaMinutes, status) })));
+        order = advanced;
+      } else [order] = await db.select().from(orders).where(and(eq(orders.id, orderId), eq(orders.userId, userId))).limit(1);
+    }
+  }
   const items = await getDatabase().select().from(orderItems).where(eq(orderItems.orderId, orderId));
   const statuses = await getDatabase().select().from(orderStatusHistory).where(eq(orderStatusHistory.orderId, orderId)).orderBy(asc(orderStatusHistory.createdAt));
   return { ...order, items, statuses };
 }
 export async function advanceOrder(userId: string, orderId: string) {
   const order = await getOrder(userId, orderId);
-  const next = lifecycle[lifecycle.indexOf(order.status as (typeof lifecycle)[number]) + 1];
+  const next = orderLifecycle[orderLifecycle.indexOf(order.status as (typeof orderLifecycle)[number]) + 1];
   if (!next) throw new Error("Order cannot advance from its current status");
   await getDatabase().update(orders).set({ status: next, updatedAt: new Date() }).where(and(eq(orders.id, orderId), eq(orders.userId, userId), eq(orders.status, order.status)));
   await getDatabase().insert(orderStatusHistory).values({ orderId, status: next });

@@ -8,7 +8,7 @@ import { Icon } from "@/components/icon";
 
 type CardRestaurant = Restaurant & { minPrice?: number | null; maxPrice?: number | null; etaMinutes?: number | null };
 
-export function RestaurantCard({ restaurant }: { restaurant: CardRestaurant; index?: number }) {
+export function RestaurantCard({ restaurant, onSavedChange }: { restaurant: CardRestaurant; index?: number; onSavedChange?: (id: string, saved: boolean) => void }) {
   const [saved, setSaved] = useState(false);
   const [pending, setPending] = useState(false);
   useEffect(() => {
@@ -20,7 +20,7 @@ export function RestaurantCard({ restaurant }: { restaurant: CardRestaurant; ind
     try {
       const token = await ensureSessionToken(restaurant.city);
       const response = await fetch("/api/favorites", { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ restaurantId: restaurant.id, saved: !saved }) });
-      if (!response.ok) throw new Error("Could not update saved restaurants."); setSaved(!saved);
+      if (!response.ok) throw new Error("Could not update saved restaurants."); setSaved(!saved); onSavedChange?.(restaurant.id, !saved);
     } catch { /* The card stays usable even when saved-list storage is unavailable. */ }
     finally { setPending(false); }
   }

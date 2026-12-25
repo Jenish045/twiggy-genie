@@ -1,13 +1,16 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, min, max } from "drizzle-orm";
 import { getDatabase } from "@/db";
-import { restaurantFavorites, restaurants } from "@/db/schema";
+import { dishes, restaurantFavorites, restaurants } from "@/db/schema";
 import { withUser } from "@/server/http";
 import { z } from "zod";
 
 export function GET(request: Request) {
   return withUser(request, async (userId) => {
     const favorites = await getDatabase().select({ restaurant: restaurants }).from(restaurantFavorites).innerJoin(restaurants, eq(restaurantFavorites.restaurantId, restaurants.id)).where(eq(restaurantFavorites.userId, userId));
-    return Response.json({ favorites: favorites.map((row) => row.restaurant) });
+    const rows = favorites.map((row) => row.restaurant);
+    const prices = rows.length ? await getDatabase().select({ restaurantId: dishes.restaurantId, minPrice: min(dishes.price), maxPrice: max(dishes.price) }).from(dishes).where(inArray(dishes.restaurantId, rows.map((restaurant) => restaurant.id))).groupBy(dishes.restaurantId) : [];
+    const byId = new Map(prices.map((row) => [row.restaurantId, row]));
+    return Response.json({ favorites: rows.map((restaurant) => ({ ...restaurant, open_hours: restaurant.openHours, is_open: restaurant.isOpen, price_band: restaurant.priceBand, minPrice: byId.get(restaurant.id)?.minPrice ?? null, maxPrice: byId.get(restaurant.id)?.maxPrice ?? null })) });
   });
 }
 

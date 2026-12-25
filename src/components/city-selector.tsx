@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "@/components/icon";
 import { supportedCities } from "@/lib/restaurant-catalog";
 
-export function CitySelector({ city, onChange }: { city: string; onChange: (city: string) => void }) {
+export function CitySelector({ city, onChange, disabled = false }: { city: string; onChange: (city: string) => void; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -20,7 +20,7 @@ export function CitySelector({ city, onChange }: { city: string; onChange: (city
   }, [open]);
   function choose(value: string) { onChange(value); setOpen(false); setQuery(""); trigger.current?.focus(); }
   return <div className={`city-picker${open ? " is-open" : ""}`} ref={root}>
-    <button ref={trigger} className="location-pill city-picker-trigger" type="button" aria-label={`Choose city, currently ${city}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+    <button ref={trigger} className="location-pill city-picker-trigger" type="button" disabled={disabled} aria-label={`Choose city, currently ${city}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
       <Icon name="pin" /><span className="city-picker-copy"><small>DELIVERING TO</small><b>{city}</b></span><span className="city-picker-caret" aria-hidden="true">⌄</span>
     </button>
     {open && <section className="city-picker-popover" role="dialog" aria-label="Choose your city">

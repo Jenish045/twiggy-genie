@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { CITY_COORDINATES } from "../src/server/delivery/eta";
-import { recommendScore } from "../src/lib/weather-rules";
+import { effectiveWeatherBudget, recommendScore } from "../src/lib/weather-rules";
 import { TtlCache } from "../src/lib/ttl-cache";
 
 test("weather location mapping covers all six requested cities", () => {
@@ -13,6 +13,12 @@ test("weather explanations rely on literal menu-name matches and otherwise fall 
   assert.match(recommendScore("Mango Lassi", base).reason, /Hot weather/);
   assert.match(recommendScore("Tomato Soup", { ...base, temperature: 20, rain: 2, code: 61 }).reason, /Rainy weather/);
   assert.match(recommendScore("Paneer Tikka", base).reason, /not inferable/);
+});
+test("weather's optional cap cannot weaken a saved default budget", () => {
+  assert.equal(effectiveWeatherBudget(300, undefined), 300);
+  assert.equal(effectiveWeatherBudget(300, 250), 250);
+  assert.equal(effectiveWeatherBudget(300, 500), 300);
+  assert.equal(effectiveWeatherBudget(null, 500), 500);
 });
 test("weather cache reuses valid entries for ten minutes and expires them", () => {
   const cache = new TtlCache<string>(); cache.set("Pune", "warm", 600_000, 1_000);

@@ -10,10 +10,13 @@ import { ensureSessionToken, notifyCartChanged } from "@/lib/client-session";
 
 type Dish = { id: string; name: string; vegType: "veg" | "egg" | "nonveg"; jainFriendly: boolean; spiceLevel: number; allergens: string[]; price: number; prepMinutes: number; rating: number };
 type Menu = { restaurant: Restaurant; dishes: Dish[]; error?: string };
+type CartProblem = { error?: string; code?: string; details?: { currentRestaurant?: string; requestedRestaurant?: string; deliveryCity?: string; restaurantCity?: string } };
 
 export function RestaurantDetail({ restaurantId }: { restaurantId: string }) {
   const [menu, setMenu] = useState<Menu | null>(null);
   const [error, setError] = useState("");
+  const [cartProblem, setCartProblem] = useState<CartProblem | null>(null);
+  const [conflictDishId, setConflictDishId] = useState("");
   const [notice, setNotice] = useState("");
   const [busyDish, setBusyDish] = useState("");
   const [quantities, setQuantities] = useState<Record<string, number>>({});
@@ -51,6 +54,7 @@ export function RestaurantDetail({ restaurantId }: { restaurantId: string }) {
 
   async function add(dish: Dish) {
     setError("");
+    setCartProblem(null);
     setNotice("");
     setBusyDish(dish.id);
     try {
@@ -61,8 +65,11 @@ export function RestaurantDetail({ restaurantId }: { restaurantId: string }) {
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({ dishId: dish.id, quantity }),
       });
-      const data = await response.json() as { error?: string };
-      if (!response.ok) throw new Error(data.error ?? "Could not add this dish.");
+      const data = await response.json() as CartProblem;
+      if (!response.ok) {
+        if (data.code === "CART_RESTAURANT_MISMATCH" || data.code === "CART_CITY_MISMATCH") { setCartProblem(data); setConflictDishId(dish.id); }
+        throw new Error(data.error ?? "Could not add this dish.");
+      }
       notifyCartChanged();
       setNotice(`${quantity} × ${dish.name} added to your basket.`);
     } catch (reason) {
@@ -70,6 +77,21 @@ export function RestaurantDetail({ restaurantId }: { restaurantId: string }) {
     } finally {
       setBusyDish("");
     }
+  }
+
+  async function clearAndAdd(dish: Dish) {
+    setBusyDish(dish.id); setError(""); setCartProblem(null);
+    try {
+      const token = await ensureSessionToken(menu?.restaurant.city ?? "Bengaluru");
+      const cleared = await fetch("/api/cart", { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
+      const clearData = await cleared.json() as CartProblem;
+      if (!cleared.ok) throw new Error(clearData.error ?? "Could not clear your basket.");
+      const response = await fetch("/api/cart/items", { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ dishId: dish.id, quantity: quantities[dish.id] ?? 1 }) });
+      const data = await response.json() as CartProblem;
+      if (!response.ok) { if (data.code === "CART_RESTAURANT_MISMATCH" || data.code === "CART_CITY_MISMATCH") { setCartProblem(data); setConflictDishId(dish.id); } throw new Error(data.error ?? "Could not add this dish."); }
+      notifyCartChanged(); setNotice(`${quantities[dish.id] ?? 1} × ${dish.name} added to your basket.`);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not add this dish."); }
+    finally { setBusyDish(""); }
   }
 
   async function toggleFavorite() {
@@ -109,6 +131,8 @@ export function RestaurantDetail({ restaurantId }: { restaurantId: string }) {
       <div className="menu-title-row"><div><span className="eyebrow">THE FULL MENU · ACTUAL DATA</span><h2>Find your <em>next favourite</em></h2><p>{menu.dishes.length} dishes shown with supplied prices and details.</p></div><div className="menu-filters"><label>Diet<select value={diet} onChange={(event) => setDiet(event.target.value)}><option value="">All menu items</option><option value="veg">Vegetarian</option><option value="eggetarian">Eggetarian</option><option value="jain">Jain</option></select></label><label>Max price<select value={maxPrice} onChange={(event) => setMaxPrice(event.target.value)}><option value="">Any price</option><option value="150">₹150</option><option value="300">₹300</option><option value="500">₹500</option></select></label></div></div>
       {notice && <p className="inline-notice" role="status">{notice} <Link href="/cart">View basket →</Link></p>}
       {error && <p className="inline-error" role="alert">{error}</p>}
+      {cartProblem?.code === "CART_RESTAURANT_MISMATCH" && <div className="cart-conflict" role="alert"><p>{cartProblem.error}</p><div><Link className="button button-quiet" href="/cart">View basket</Link><button className="button button-primary" type="button" disabled={!!busyDish} onClick={() => { const dish = menu.dishes.find((item) => item.id === conflictDishId); if (dish) void clearAndAdd(dish); }}>Clear basket and add this dish</button></div></div>}
+      {cartProblem?.code === "CART_CITY_MISMATCH" && <div className="cart-conflict" role="alert"><p>{cartProblem.error}</p><p>Change delivery city to {cartProblem.details?.restaurantCity} with the header city selector, then try again.</p><Link className="button button-quiet" href="/cart">View basket</Link></div>}
       <div className="dish-grid">{menu.dishes.map((dish) => <article className="dish-card" key={dish.id}>
         <div className="dish-card-photo"><Image src={dishImage({ id: dish.id, name: dish.name, restaurantId: menu.restaurant.id, restaurantCuisine: menu.restaurant.cuisine })} alt={`${dish.name}, from ${menu.restaurant.cuisine} cuisine`} fill sizes="(max-width: 760px) 100vw, (max-width: 1050px) 50vw, 33vw" /><span className={`diet-badge ${dish.vegType}`}><i />{dish.vegType === "nonveg" ? "Non-veg" : dish.vegType === "egg" ? "Contains egg" : "Vegetarian"}</span><span className="dish-price">₹{dish.price}</span></div>
         <div className="dish-card-content"><div className="dish-card-heading"><h3>{dish.name}</h3><span>★ {dish.rating.toFixed(1)}</span></div><div className="dish-meta-line"><span>{dish.prepMinutes} min prep</span><span>Spice {dish.spiceLevel}/5</span></div>

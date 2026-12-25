@@ -99,7 +99,7 @@ async function main() {
 
     const vegEggMenu = (await call(client, "get_menu", { restaurantId: "R003", diet: "eggetarian" })).structuredContent as { data: { dishes: Array<{ id: string; vegType: string }> } };
     assert.equal(vegEggMenu.data.dishes.some((dish) => dish.vegType === "egg"), false, "tool arguments cannot relax saved vegetarian preference");
-    const eggFriendly = await evaluationUser("eggetarian");
+    const eggFriendly = await evaluationUser("eggetarian", [], "Delhi");
     const eggClient = createClient(eggFriendly.token);
     await eggClient.client.connect(eggClient.transport);
     const eggDish = (await call(eggClient.client, "get_menu", { restaurantId: "R003" })).structuredContent as { data: { dishes: Array<{ id: string; vegType: string }> } };

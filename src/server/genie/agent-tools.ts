@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { supportedCities } from "@/lib/restaurant-catalog";
+import { ApiError } from "@/server/errors";
 import { CITY_COORDINATES, estimateEtaMinutes } from "@/server/delivery/eta";
 import { dishIsSafe, dishMatchesDiet, type Diet } from "@/lib/dietary";
 import { getDish, getMenu, getUserProfile, searchRestaurants, viewCart } from "@/server/commerce/service";
@@ -34,7 +35,7 @@ export type RequestRestrictions = { allergens: string[]; diet?: Diet; maxBudget?
 
 const dietRank: Record<Diet, number> = { nonveg: 0, eggetarian: 1, veg: 2, jain: 3 };
 function stricterDiet(saved: Diet, requested?: Diet): Diet { return requested && dietRank[requested] > dietRank[saved] ? requested : saved; }
-function errorResult(error: unknown): GenieToolResult { return { ok: false, code: "agent_workflow_rejected", message: error instanceof Error ? error.message : "That request could not be completed." }; }
+function errorResult(error: unknown): GenieToolResult { return { ok: false, code: error instanceof ApiError ? error.code : "agent_workflow_rejected", message: error instanceof Error ? error.message : "That request could not be completed." }; }
 function required<T>(value: T | undefined, name: string): T { if (value === undefined) throw new Error(`Missing ${name} for this group action`); return value; }
 
 export type DiscoveryFixture = {
@@ -48,6 +49,7 @@ async function discoverFood(userId: string, input: z.infer<typeof discoverSchema
   const search = fixture?.searchRestaurants ?? searchRestaurants;
   const menuForRestaurant = fixture?.getMenu ?? getMenu;
   const profile = await readProfile(userId);
+  if (input.city && input.city !== profile.city) throw new ApiError("CITY_CHANGE_REQUIRED", 409, `Your delivery city is ${profile.city}. Change it before searching for orderable picks in ${input.city}.`, { selectedCity: profile.city, requestedCity: input.city });
   const effectiveDiet = stricterDiet(profile.diet, restrictions.diet ?? input.diet);
   const allergens = [...new Set([...profile.allergens, ...input.allergens ?? [], ...restrictions.allergens])];
   const budget = input.maxBudget ?? restrictions.maxBudget ?? profile.defaultBudget ?? undefined;
@@ -132,6 +134,7 @@ export async function executeAgentTool(userId: string, name: string, rawInput: u
     }
     if (name === "weather_recommendations") {
       const input = parsed.data as z.infer<typeof weatherSchema>; const profile = await getUserProfile(userId);
+      if (input.city && input.city !== profile.city) throw new ApiError("CITY_CHANGE_REQUIRED", 409, `Your delivery city is ${profile.city}. Change it before requesting weather picks for ${input.city}.`, { selectedCity: profile.city, requestedCity: input.city });
       return { ok: true, data: await weatherRecommendations(userId, input.maxBudget ?? restrictions.maxBudget ?? profile.defaultBudget ?? undefined, [...new Set([...input.allergens ?? [], ...restrictions.allergens])], input.city ?? profile.city), operations: 2 };
     }
     const input = parsed.data as z.infer<typeof groupSchema>;

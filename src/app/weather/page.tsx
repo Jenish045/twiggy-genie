@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { SiteHeader } from "@/components/site-header";
 import { CitySelector } from "@/components/city-selector";
-import { supportedCities } from "@/lib/restaurant-catalog";
-import { ensureSessionToken, notifyCartChanged } from "@/lib/client-session";
+import { dishImage, supportedCities } from "@/lib/restaurant-catalog";
+import { ensureSessionToken, notifyCartChanged, updateDeliveryCity } from "@/lib/client-session";
 
 type Result = {
   city: string;
@@ -20,6 +21,7 @@ export default function WeatherPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState("");
+  const [cityBusy, setCityBusy] = useState(false);
   const [budget, setBudget] = useState("");
   const [allergens, setAllergens] = useState("");
 
@@ -64,7 +66,7 @@ export default function WeatherPage() {
   return <><SiteHeader/><main className="workspace-page weather-page wrap">
     <header className="workspace-intro"><span className="eyebrow">WEATHER PICKS</span><h1>Good food for <em>today’s weather.</em></h1><p>Live conditions shape these picks from open restaurants and real menus. Your saved dietary and allergen settings are applied.</p></header>
     <section className="weather-controls" aria-label="Recommendation preferences">
-      <div className="weather-city-choice"><label className="field-label">City</label><CitySelector city={city} onChange={(value) => { setCity(value); setResult(null); localStorage.setItem("twiggy.city", value); window.dispatchEvent(new CustomEvent("twiggy:city", { detail: value })); }} /></div>
+      <div className="weather-city-choice"><label className="field-label">City</label><CitySelector city={city} disabled={cityBusy} onChange={(value) => { setCityBusy(true); setError(""); void updateDeliveryCity(value).then(() => { setCity(value); setResult(null); }).catch((reason: unknown) => setError(reason instanceof Error ? reason.message : "Could not update your delivery city.")).finally(() => setCityBusy(false)); }} /></div>
       <label className="weather-field">Budget cap <span>₹</span><input inputMode="numeric" value={budget} onChange={(e) => setBudget(e.target.value.replace(/\D/g, ""))} placeholder="Any budget" aria-label="Optional budget cap in rupees" /></label>
       <label className="weather-field">Exclude extra allergens<input value={allergens} onChange={(e) => setAllergens(e.target.value)} placeholder="e.g. peanut, dairy" /></label>
       <button className="button button-primary weather-submit" type="button" onClick={() => void load()} disabled={busy}>{busy ? "Checking conditions…" : "Find weather picks"}</button>
@@ -73,7 +75,7 @@ export default function WeatherPage() {
     {result && <section className="weather-results" aria-live="polite">
       <header className="weather-summary"><div><span className="eyebrow">{result.city} · RIGHT NOW</span><h2>{result.weather ? `${result.weather.summary}, ${result.weather.temperature}°C` : "Current weather is temporarily unavailable"}</h2>{result.weather?.cached && <small>Showing recently cached conditions</small>}</div>{result.weather?.forecast && <div className="weather-forecast"><span>Today’s forecast</span><b>{result.weather.forecast.temperatureLow}°–{result.weather.forecast.temperatureHigh}°C</b><small>{result.weather.forecast.precipitationProbability}% chance of precipitation</small></div>}</header>
       <div className="weather-results-heading"><div><span className="eyebrow">OPEN NEAR YOU</span><h2>Weather-aware menu picks</h2></div><Link href="/restaurants">Explore all restaurants →</Link></div>
-      {result.recommendations.length ? <div className="weather-card-grid">{result.recommendations.map((item) => <article className="weather-dish-card" key={item.dishId}><div className="weather-dish-art" aria-hidden="true"><span>{item.cuisine}</span><span className="weather-dish-rating">★ {item.dishRating.toFixed(1)}</span></div><div className="weather-dish-copy"><span className="eyebrow">{item.restaurantName}</span><h3>{item.dishName}</h3><p>{item.cuisine} · Restaurant ★ {item.restaurantRating.toFixed(1)}</p><p className="weather-reason">{item.reason}</p><div className="weather-card-footer"><strong>₹{item.price}</strong><Link href={`/restaurants/${item.restaurantId}`}>Menu</Link><button className="button button-primary" type="button" disabled={adding === item.dishId} onClick={() => void add(item.dishId)}>{adding === item.dishId ? "Adding…" : "Add to basket"}</button></div></div></article>)}</div> : <div className="weather-empty"><h3>{result.weather ? "No matching dishes found" : "Weather picks unavailable right now"}</h3><p>{result.weather ? "Try a higher budget or fewer extra allergen exclusions." : "Please try again shortly. Your saved preferences remain in effect."}</p></div>}
+      {result.recommendations.length ? <div className="weather-card-grid">{result.recommendations.map((item) => <article className="weather-dish-card" key={item.dishId}><div className="weather-dish-art"><Image src={dishImage({ id: item.dishId, name: item.dishName, restaurantId: item.restaurantId, restaurantCuisine: item.cuisine })} alt={item.dishName} fill sizes="(max-width: 600px) 100vw, (max-width: 1000px) 50vw, 360px"/><span>{item.cuisine}</span><span className="weather-dish-rating">★ {item.dishRating.toFixed(1)}</span></div><div className="weather-dish-copy"><span className="eyebrow">{item.restaurantName}</span><h3>{item.dishName}</h3><p>{item.cuisine} · Restaurant ★ {item.restaurantRating.toFixed(1)}</p><p className="weather-reason">{item.reason}</p><div className="weather-card-footer"><strong>₹{item.price}</strong><Link href={`/restaurants/${item.restaurantId}`}>Menu</Link><button className="button button-primary" type="button" disabled={adding === item.dishId} onClick={() => void add(item.dishId)}>{adding === item.dishId ? "Adding…" : "Add to basket"}</button></div></div></article>)}</div> : <div className="weather-empty"><h3>{result.weather ? "No matching dishes found" : "Weather picks unavailable right now"}</h3><p>{result.weather ? "Try a higher budget or fewer extra allergen exclusions." : "Please try again shortly. Your saved preferences remain in effect."}</p></div>}
       <small className="weather-attribution">{result.attribution}</small>
     </section>}
   </main></>;

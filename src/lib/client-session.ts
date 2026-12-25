@@ -9,6 +9,19 @@ export function notifyCartChanged() {
   if (typeof window !== "undefined") window.dispatchEvent(new Event("twiggy:cart"));
 }
 
+export async function updateDeliveryCity(city: string) {
+  const token = await ensureSessionToken(city);
+  const response = await fetch("/api/profile", {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ city }),
+  });
+  const data = await response.json() as { profile?: { city: string }; error?: string };
+  if (!response.ok || data.profile?.city !== city) throw new Error(data.error ?? "Could not update your delivery city.");
+  localStorage.setItem("twiggy.city", city);
+  window.dispatchEvent(new CustomEvent("twiggy:city", { detail: city }));
+}
+
 export async function ensureSessionToken(city = "Bengaluru") {
   if (pendingToken) return pendingToken;
   const token = savedSessionToken(); if (token) return token;

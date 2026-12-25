@@ -6,6 +6,7 @@ import { getDatabase } from "@/db";
 import { toolIdempotency } from "@/db/schema";
 import { addToCart, cancelOrder, changeCartItem, getMenu, getOrder, getUserProfile, previewOrder, searchRestaurants, viewCart, placeOrder } from "@/server/commerce/service";
 import { dishMatchesDiet, type Diet } from "@/lib/dietary";
+import { ApiError } from "@/server/errors";
 
 const dietSchema = z.enum(["veg", "eggetarian", "nonveg", "jain"]);
 const city = z.string().trim().min(2).max(80).optional();
@@ -53,6 +54,7 @@ async function executeParsedTool(userId: string, name: GenieToolName, input: unk
     switch (name) {
       case "search_restaurants": {
         const profile = await getUserProfile(userId);
+        if (typeof args.city === "string" && args.city !== profile.city) throw new ApiError("CITY_CHANGE_REQUIRED", 409, `Your delivery city is ${profile.city}. Change it before searching in ${args.city}.`, { selectedCity: profile.city, requestedCity: args.city });
         const budgetBand = typeof args.maxBudget === "number" ? Math.max(1, Math.min(4, Math.ceil(args.maxBudget / 250))) : undefined;
         const rows = await searchRestaurants({ city: (args.city as string | undefined) ?? profile.city, cuisine: args.cuisine as string | undefined, search: args.search as string | undefined, maxPrice: args.maxPrice as number | undefined ?? budgetBand, minRating: args.minRating as number | undefined, openOnly: args.openOnly as boolean | undefined, vegetarian: (args.vegetarian as boolean | undefined) ?? (profile.diet === "veg" || profile.diet === "jain") });
         data = { restaurants: rows.slice(0, 20).map(({ id, name, city: cityName, cuisine, rating, priceBand, isOpen, description }) => ({ id, name, city: cityName, cuisine, rating, priceBand, isOpen, description })) };
@@ -79,7 +81,7 @@ async function executeParsedTool(userId: string, name: GenieToolName, input: unk
     return { ok: true, data };
   } catch (error) {
     const message = error instanceof Error ? error.message : "The action could not be completed.";
-    return { ok: false, code: "commerce_rejected", message };
+    return { ok: false, code: error instanceof ApiError ? error.code : "commerce_rejected", message };
   }
 }
 

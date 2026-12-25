@@ -5,7 +5,7 @@ import { dishes, restaurants } from "@/db/schema";
 import { dishIsSafe, dishMatchesDiet } from "@/lib/dietary";
 import { CITY_COORDINATES } from "@/server/delivery/eta";
 import { getUserProfile } from "@/server/commerce/service";
-import { recommendScore } from "@/lib/weather-rules";
+import { effectiveWeatherBudget, recommendScore } from "@/lib/weather-rules";
 import { TtlCache } from "@/lib/ttl-cache";
 
 export type Weather = { temperature: number; precipitation: number; rain: number; code: number; windSpeed: number; time: string; forecast?: { temperatureHigh: number; temperatureLow: number; precipitationProbability: number; code: number }; cached: boolean };
@@ -35,9 +35,9 @@ export async function getWeather(city: string): Promise<Weather | null> {
   return stale ? { ...stale, cached: true } : null;
 }
 export async function weatherRecommendations(userId: string, maxBudget?: number, restrictions: string[] = [], cityOverride?: string) {
-  const profile = await getUserProfile(userId); const city = cityOverride && CITY_COORDINATES[cityOverride] ? cityOverride : profile.city; const weather = await getWeather(city); if (!weather) return { city, weather: null, recommendations: [], attribution: "Weather data by Open-Meteo" };
+  const profile = await getUserProfile(userId); const city = cityOverride && CITY_COORDINATES[cityOverride] ? cityOverride : profile.city; const budget = effectiveWeatherBudget(profile.defaultBudget, maxBudget); const weather = await getWeather(city); if (!weather) return { city, weather: null, recommendations: [], attribution: "Weather data by Open-Meteo" };
   const db = getDatabase();
-  const rows = await db.select({ dish: dishes, restaurant: restaurants }).from(dishes).innerJoin(restaurants, eq(dishes.restaurantId, restaurants.id)).where(and(eq(restaurants.city, city), eq(restaurants.isOpen, true), maxBudget === undefined ? undefined : lte(dishes.price, maxBudget))).orderBy(desc(restaurants.rating), desc(dishes.rating), asc(dishes.price));
+  const rows = await db.select({ dish: dishes, restaurant: restaurants }).from(dishes).innerJoin(restaurants, eq(dishes.restaurantId, restaurants.id)).where(and(eq(restaurants.city, city), eq(restaurants.isOpen, true), budget === undefined ? undefined : lte(dishes.price, budget))).orderBy(desc(restaurants.rating), desc(dishes.rating), asc(dishes.price));
   const safe = rows.filter(({ dish }) => dishMatchesDiet(dish, profile.diet) && dishIsSafe(dish, { diet: profile.diet, allergens: [...profile.allergens, ...restrictions] }));
   const recommendations = safe.map(({ dish, restaurant }) => ({ dishId: dish.id, dishName: dish.name, price: dish.price, spiceLevel: dish.spiceLevel, prepMinutes: dish.prepMinutes, dishRating: dish.rating, restaurantId: restaurant.id, restaurantName: restaurant.name, cuisine: restaurant.cuisine, restaurantRating: restaurant.rating, ...recommendScore(dish.name, weather) })).sort((a, b) => b.score - a.score || b.restaurantRating - a.restaurantRating || b.dishRating - a.dishRating).slice(0, 8);
   return { city, weather: { ...weather, summary: weatherCodes[weather.code] ?? "current conditions" }, recommendations, attribution: "Weather data by Open-Meteo (open-meteo.com)" };
